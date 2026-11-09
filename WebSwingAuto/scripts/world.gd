@@ -3,6 +3,7 @@ extends Node3D
 const SwingTuningScript = preload("res://scripts/traversal/swing_tuning.gd")
 const SwingSolverScript = preload("res://scripts/traversal/swing_solver.gd")
 const LegacySpringSolverScript = preload("res://scripts/traversal/legacy_spring_solver.gd")
+const PendulumRopeSolverScript = preload("res://scripts/traversal/pendulum_rope_solver.gd")
 const TraversalMathScript = preload("res://scripts/traversal/traversal_math.gd")
 const WallCrawlTuningScript = preload("res://scripts/traversal/wall_crawl_tuning.gd")
 const WallCrawlControllerScript = preload("res://scripts/traversal/wall_crawl_controller.gd")
@@ -17,6 +18,12 @@ const PresentationFacingScript = preload(
 const MixamoHeroPresentationScript = preload(
 	"res://scripts/presentation/mixamo_hero_presentation.gd"
 )
+const CityStreamerScript = preload("res://scripts/city/city_streamer.gd")
+const ComicFxScript = preload("res://scripts/presentation/comic_fx.gd")
+const CombatControllerScript = preload("res://scripts/combat/combat_controller.gd")
+const CombatTuningScript = preload("res://scripts/combat/combat_tuning.gd")
+const CrimeSpawnerScript = preload("res://scripts/combat/crime_spawner.gd")
+const SPEED_LINES_SHADER = preload("res://shaders/speed_lines.gdshader")
 const ComicVisualTuningScript = preload(
 	"res://scripts/presentation/comic_visual_tuning.gd"
 )
@@ -28,6 +35,10 @@ const REAR_WEB_SHOT_VERTICAL_SLOPES := [0.25, 0.55, 0.9]
 @export var wall_crawl_tuning: WallCrawlTuningScript
 @export var traversal_telemetry_enabled := false
 @export var comic_visual_tuning: ComicVisualTuningScript
+@export var combat_tuning: CombatTuningScript
+# Directional shadows are the single most expensive effect on integrated
+# graphics. Off by default; F6 toggles them at runtime.
+@export var sun_shadows_enabled := false
 
 enum TraversalState { GROUNDED, AIRBORNE, WALL_RUN, WALL_CRAWLING, WEB_ATTACHED }
 
@@ -52,6 +63,19 @@ var right_leg_pivot: Node3D
 var hand_attachment: Node3D
 var procedural_hero_root: Node3D
 var mixamo_hero_presentation: MixamoHeroPresentationScript
+var city_streamer: CityStreamerScript
+var comic_fx: ComicFxScript
+var combat: CombatControllerScript
+var crime_spawner: CrimeSpawnerScript
+var sun_light: DirectionalLight3D
+var speed_lines_rect: ColorRect
+var speed_lines_material: ShaderMaterial
+var web_anchor_marker: MeshInstance3D
+var help_label: Label
+var help_expanded := false
+var sticky_web_anchor := Vector3.ZERO
+var sticky_web_body: Object = null
+var jump_hold_timer := 0.0
 var web_active := false
 var web_zip_active := false
 var web_rear_shot_active := false
@@ -86,17 +110,9 @@ var camera_position_initialized := false
 var run_animation_phase: float = 0.0
 var run_animation_weight: float = 0.0
 var swing_pose_weight: float = 0.0
-const CITY_EXTENT := 350
-const BUILDING_SPACING := 48
-var building_materials: Array[StandardMaterial3D] = []
-var window_materials: Array[StandardMaterial3D] = []
-var comic_city_meshes: Array[MeshInstance3D] = []
-var comic_city_original_materials: Dictionary = {}
-var comic_city_outline_instances: Array[MeshInstance3D] = []
 var comic_fallback_original_materials: Dictionary = {}
 var comic_fallback_outline_instances: Array[MeshInstance3D] = []
 var comic_fallback_outline_material: ShaderMaterial
-var rooftop_cap_material: StandardMaterial3D
 var wall_crawl_controller: WallCrawlControllerScript = WallCrawlControllerScript.new()
 var wall_ray_query: PhysicsRayQueryParameters3D
 var traversal_state: int = TraversalState.AIRBORNE
@@ -134,7 +150,7 @@ func _ready():
 	if swing_tuning == null:
 		swing_tuning = SwingTuningScript.new()
 	if swing_solver == null:
-		swing_solver = LegacySpringSolverScript.new()
+		swing_solver = PendulumRopeSolverScript.new()
 	if wall_crawl_tuning == null:
 		wall_crawl_tuning = WallCrawlTuningScript.new()
 	web_search_shape = SphereShape3D.new()
@@ -149,8 +165,10 @@ func _ready():
 	wall_ray_query = PhysicsRayQueryParameters3D.new()
 	wall_ray_query.collide_with_areas = false
 	wall_ray_query.collide_with_bodies = true
-	create_floor()
-	create_city()
+	web_ray_query.collision_mask = 1
+	web_search_query.collision_mask = 1
+	if combat_tuning == null:
+		combat_tuning = CombatTuningScript.new()
 	create_player()
 	create_lighting()
 	if comic_visual_tuning == null:
@@ -158,6 +176,8 @@ func _ready():
 	comic_environment = comic_visual_tuning.create_comic_environment(
 		current_environment
 	)
+	create_city_streamer()
+	create_comic_fx_and_combat()
 	set_comic_visual_mode(true)
 	create_web_line()
 	create_crosshair()
@@ -172,6 +192,7 @@ func _input(event):
 				else:
 					attach_web(event.position, Input.is_action_pressed("rear_web_target"))
 			elif not web_zip_active:
+				apply_release_boost()
 				release_web()
 		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 			release_web()
@@ -189,6 +210,15 @@ func _input(event):
 				telemetry_label.visible = traversal_telemetry_enabled
 		elif event.is_action_pressed("comic_visual_toggle"):
 			toggle_comic_visual_mode()
+		elif event.is_action_pressed("swing_solver_toggle"):
+			toggle_swing_solver()
+		elif event.is_action_pressed("graphics_shadows_toggle"):
+			sun_shadows_enabled = not sun_shadows_enabled
+			if sun_light != null:
+				sun_light.shadow_enabled = sun_shadows_enabled
+		elif event.is_action_pressed("toggle_help"):
+			help_expanded = not help_expanded
+			update_help_text()
 
 func _physics_process(delta):
 	if player == null:
@@ -202,6 +232,8 @@ func _physics_process(delta):
 	if Input.is_action_just_pressed("wall_traverse"):
 		wall_run_entry_eligible = false
 	update_web_target_indicator(delta)
+	if combat != null:
+		combat.physics_update(delta)
 	if (
 		not web_active
 		and not wall_crawl_controller.active
@@ -238,10 +270,14 @@ func _physics_process(delta):
 	elif wall_crawl_controller.active:
 		if not update_active_wall_traversal(delta):
 			handle_player_movement(delta)
+	elif combat != null and combat.is_controlling_movement():
+		combat.apply_controlled_movement(delta)
 	else:
 		if not try_enter_wall_traversal():
 			handle_player_movement(delta)
 	player.move_and_slide()
+	if city_streamer != null:
+		city_streamer.set_focus(player.global_position)
 	telemetry_collision_count = player.get_slide_collision_count()
 	telemetry_on_floor = player.is_on_floor()
 	telemetry_on_wall = player.is_on_wall()
@@ -550,7 +586,7 @@ func update_traversal_telemetry(delta: float):
 	telemetry_radial_speed = 0.0
 	telemetry_tangential_velocity = Vector3.ZERO
 	if web_active:
-		var anchor_to_origin: Vector3 = get_web_origin() - web_anchor
+		var anchor_to_origin: Vector3 = get_rope_physics_origin() - web_anchor
 		anchor_distance = anchor_to_origin.length()
 		rope_error = TraversalMathScript.rope_error(anchor_distance, rope_length)
 		var components: Dictionary = TraversalMathScript.decompose_radial_tangential(
@@ -590,6 +626,7 @@ func update_traversal_telemetry(delta: float):
 	)
 	var snapshot := {
 		"tick": telemetry_tick_index,
+		"swing_solver": get_swing_solver_name(),
 		"velocity": vector_to_array(player.velocity),
 		"speed": player.velocity.length(),
 		"attached": web_active,
@@ -800,13 +837,24 @@ func handle_player_movement(delta: float, allow_jump: bool = true):
 		var target_air_velocity: Vector3 = desired_direction * swing_tuning.air_speed
 		player.velocity.x = move_toward(player.velocity.x, target_air_velocity.x, swing_tuning.air_acceleration * delta)
 		player.velocity.z = move_toward(player.velocity.z, target_air_velocity.z, swing_tuning.air_acceleration * delta)
-		player.velocity.y -= swing_tuning.gravity * delta
+		# Hold Space for a higher jump (USM: "hold for more distance").
+		var gravity_scale := 1.0
+		if (
+			jump_hold_timer > 0.0
+			and player.velocity.y > 0.0
+			and Input.is_action_pressed("ui_accept")
+		):
+			gravity_scale = swing_tuning.jump_hold_gravity_scale
+		jump_hold_timer -= delta
+		player.velocity.y -= swing_tuning.gravity * gravity_scale * delta
 	var space_action: int = WallCrawlMathScript.resolve_space_action(
 		false,
 		false,
 		player.is_on_floor(),
 		jumps_remaining
 	)
+	if combat != null and combat.consumes_jump():
+		allow_jump = false
 	if (
 		allow_jump
 		and Input.is_action_just_pressed("ui_accept")
@@ -819,6 +867,7 @@ func handle_player_movement(delta: float, allow_jump: bool = true):
 			"jump" if player.is_on_floor() else "double_jump"
 		)
 		player.velocity.y = swing_tuning.jump_force
+		jump_hold_timer = swing_tuning.jump_hold_time
 		jumps_remaining -= 1
 
 func attach_web(screen_position: Vector2, rear_shot: bool = false):
@@ -852,12 +901,14 @@ func attach_web_target(result: Dictionary, rear_shot: bool):
 		)
 		wall_web_transition = "wall_to_web"
 	telemetry_attach_velocity_before = player.velocity
+	sticky_web_anchor = Vector3.ZERO
+	sticky_web_body = null
 	web_anchor = hit_position
 	web_rear_shot_active = rear_shot
-	rope_length = maxf(get_web_origin().distance_to(web_anchor), swing_tuning.min_rope_length)
+	rope_length = maxf(get_rope_physics_origin().distance_to(web_anchor), swing_tuning.min_rope_length)
 	web_active = true
 	var direction_to_anchor: Vector3 = (
-		web_anchor - get_web_origin()
+		web_anchor - get_rope_physics_origin()
 	).normalized()
 	player.velocity += (
 		direction_to_anchor
@@ -912,6 +963,18 @@ func find_web_target(screen_position: Vector2, rear_shot: bool = false) -> Dicti
 		if not is_valid_web_body(collider):
 			continue
 		add_building_surface_candidates(collider, origin)
+	# Keep the previous pick in the running so targets don't flicker at speed.
+	var has_sticky: bool = (
+		sticky_web_anchor != Vector3.ZERO
+		and is_instance_valid(sticky_web_body)
+		and is_valid_web_anchor(sticky_web_anchor, origin)
+	)
+	if has_sticky:
+		add_web_candidate(
+			{"position": sticky_web_anchor, "collider": sticky_web_body},
+			false,
+			origin
+		)
 
 	var best_candidate: Dictionary = {}
 	var best_assisted_score := -INF
@@ -923,6 +986,8 @@ func find_web_target(screen_position: Vector2, rear_shot: bool = false) -> Dicti
 		if not is_web_anchor_visible(origin, anchor, body):
 			continue
 		var score := score_web_candidate(anchor, origin)
+		if has_sticky and anchor.distance_to(sticky_web_anchor) < 1.5:
+			score += swing_tuning.web_target_stickiness
 		if candidate["direct"]:
 			if score > best_direct_score:
 				best_direct_score = score
@@ -938,20 +1003,27 @@ func find_web_target(screen_position: Vector2, rear_shot: bool = false) -> Dicti
 		best_direct_candidate["score"] = best_direct_score
 		preferred_web_anchor = best_direct_candidate["position"]
 		telemetry_candidate_score = best_direct_score
-		return best_direct_candidate
+		return remember_sticky_target(best_direct_candidate)
 	if not best_candidate.is_empty():
 		best_candidate["score"] = best_assisted_score
 		preferred_web_anchor = best_candidate["position"]
 		telemetry_candidate_score = best_assisted_score
-		return best_candidate
+		return remember_sticky_target(best_candidate)
 	if not best_direct_candidate.is_empty():
 		best_direct_candidate["score"] = best_direct_score
 		preferred_web_anchor = best_direct_candidate["position"]
 		telemetry_candidate_score = best_direct_score
-		return best_direct_candidate
+		return remember_sticky_target(best_direct_candidate)
 	preferred_web_anchor = Vector3.ZERO
+	sticky_web_anchor = Vector3.ZERO
+	sticky_web_body = null
 	telemetry_candidate_score = -1.0
 	return {}
+
+func remember_sticky_target(candidate: Dictionary) -> Dictionary:
+	sticky_web_anchor = candidate["position"]
+	sticky_web_body = candidate["body"]
+	return candidate
 
 func find_rear_web_target(origin: Vector3) -> Dictionary:
 	web_candidates.clear()
@@ -1245,6 +1317,21 @@ func update_web_target_indicator(delta: float):
 		web_target_available = not target.is_empty()
 
 	web_target_indicator.position = get_viewport().get_mouse_position() + Vector2(14.0, -4.0)
+	if web_anchor_marker != null and camera != null:
+		var show_marker: bool = (
+			web_target_available
+			and not web_active
+			and preferred_web_anchor != Vector3.ZERO
+		)
+		web_anchor_marker.visible = show_marker
+		if show_marker:
+			web_anchor_marker.global_position = preferred_web_anchor
+			var marker_scale: float = clampf(
+				camera.global_position.distance_to(preferred_web_anchor) * 0.014,
+				0.3,
+				4.0
+			)
+			web_anchor_marker.scale = Vector3.ONE * marker_scale
 	if web_active:
 		web_target_indicator.color = Color(1.0, 0.72, 0.18, 1.0)
 	elif web_target_available:
@@ -1260,6 +1347,10 @@ func release_web(update_traversal_state: bool = true):
 	if web_active:
 		telemetry_release_velocity = player.velocity
 		jumps_remaining = 2
+		if comic_fx != null:
+			# USM-style lingering web: the strand droops and fades after release.
+			comic_fx.add_strand(get_web_origin(), web_anchor, 0.8, 1.2)
+			comic_fx.set_active_web(false, Vector3.ZERO, Vector3.ZERO)
 	web_active = false
 	web_zip_active = false
 	web_rear_shot_active = false
@@ -1269,16 +1360,8 @@ func release_web(update_traversal_state: bool = true):
 		web_mesh.clear_surfaces()
 
 func apply_web_physics(delta: float):
-	var anchor_to_player: Vector3 = get_web_origin() - web_anchor
-	var spring_delta := swing_solver.calculate_spring_velocity_delta(
-		player.velocity,
-		anchor_to_player,
-		rope_length,
-		delta,
-		swing_tuning
-	)
-	player.velocity += spring_delta
-	telemetry_tick_spring_delta = spring_delta
+	# Steering first so the rope constraint below has the final say on
+	# radial velocity this tick.
 	apply_omnidirectional_swing_control(delta)
 	if Input.is_action_pressed("ui_accept"):
 		var previous_rope_length: float = rope_length
@@ -1288,7 +1371,7 @@ func apply_web_physics(delta: float):
 		)
 		telemetry_tick_climb_delta = rope_length - previous_rope_length
 	if web_zip_active:
-		var web_origin: Vector3 = get_web_origin()
+		var web_origin: Vector3 = get_rope_physics_origin()
 		var distance_to_anchor: float = web_origin.distance_to(web_anchor)
 		if WebZipSteeringScript.has_arrived(
 			distance_to_anchor,
@@ -1307,8 +1390,69 @@ func apply_web_physics(delta: float):
 			swing_tuning.web_zip_arrival_distance
 		)
 		telemetry_tick_web_zip_delta = player.velocity - velocity_before_web_zip
-	if player.velocity.length() > swing_tuning.max_swing_speed:
+	else:
+		apply_rope_ground_clearance(delta)
+		var anchor_to_player: Vector3 = get_rope_physics_origin() - web_anchor
+		var spring_delta := swing_solver.calculate_spring_velocity_delta(
+			player.velocity,
+			anchor_to_player,
+			rope_length,
+			delta,
+			swing_tuning
+		)
+		player.velocity += spring_delta
+		telemetry_tick_spring_delta = spring_delta
+	limit_swing_speed(delta)
+
+# Shortens the rope when the bottom of the arc would scrape the street, so a
+# long web to a low anchor still carries you through the swing.
+func apply_rope_ground_clearance(delta: float):
+	var lowest_allowed: float = (
+		web_anchor.y
+		- swing_tuning.rope_attach_height
+		- 1.2
+		- swing_tuning.swing_ground_clearance
+	)
+	if lowest_allowed < swing_tuning.min_rope_length or rope_length <= lowest_allowed:
+		return
+	rope_length = maxf(
+		swing_tuning.min_rope_length,
+		move_toward(rope_length, lowest_allowed, swing_tuning.rope_auto_shorten_speed * delta)
+	)
+
+func limit_swing_speed(delta: float):
+	var speed: float = player.velocity.length()
+	if speed <= swing_tuning.max_swing_speed:
+		return
+	if swing_tuning.overspeed_deceleration <= 0.0:
 		player.velocity = player.velocity.normalized() * swing_tuning.max_swing_speed
+		return
+	var limited_speed: float = maxf(
+		swing_tuning.max_swing_speed,
+		speed - swing_tuning.overspeed_deceleration * delta
+	)
+	player.velocity = player.velocity / speed * limited_speed
+
+func apply_release_boost():
+	if not web_active or web_zip_active or player == null:
+		return
+	var speed: float = player.velocity.length()
+	if speed < swing_tuning.release_boost_min_speed or player.velocity.y < -5.0:
+		return
+	var horizontal := Vector3(player.velocity.x, 0.0, player.velocity.z)
+	if horizontal.length_squared() > 0.0001:
+		player.velocity += horizontal.normalized() * swing_tuning.release_boost_forward
+	player.velocity.y += swing_tuning.release_boost_upward
+
+func toggle_swing_solver():
+	if swing_solver is PendulumRopeSolverScript:
+		swing_solver = LegacySpringSolverScript.new()
+	else:
+		swing_solver = PendulumRopeSolverScript.new()
+	print("Swing solver: ", get_swing_solver_name())
+
+func get_swing_solver_name() -> String:
+	return "pendulum" if swing_solver is PendulumRopeSolverScript else "legacy_spring"
 
 func apply_omnidirectional_swing_control(delta: float):
 	var input_vector: Vector2 = movement_input_snapshot
@@ -1328,7 +1472,7 @@ func apply_omnidirectional_swing_control(delta: float):
 	telemetry_tick_steering_delta = player.velocity - velocity_before
 
 func project_onto_swing_plane(direction: Vector3) -> Vector3:
-	var anchor_to_player: Vector3 = get_web_origin() - web_anchor
+	var anchor_to_player: Vector3 = get_rope_physics_origin() - web_anchor
 	if anchor_to_player.length_squared() <= 0.0001:
 		return Vector3.ZERO
 	var rope_direction: Vector3 = anchor_to_player.normalized()
@@ -1340,7 +1484,7 @@ func project_onto_swing_plane(direction: Vector3) -> Vector3:
 func enforce_rope_constraint():
 	var velocity_before: Vector3 = player.velocity
 	var position_before: Vector3 = player.global_position
-	var rope_origin: Vector3 = get_web_origin()
+	var rope_origin: Vector3 = get_rope_physics_origin()
 	swing_solver.apply_post_move_constraint(
 		player,
 		web_anchor,
@@ -1350,6 +1494,11 @@ func enforce_rope_constraint():
 	)
 	telemetry_tick_correction_velocity_delta += player.velocity - velocity_before
 	telemetry_tick_correction_position_delta += player.global_position - position_before
+
+# Fixed body point the rope constrains. Not the animated hand, so animation
+# can never inject motion into the swing.
+func get_rope_physics_origin() -> Vector3:
+	return player.global_position + Vector3(0.0, swing_tuning.rope_attach_height, 0.0)
 
 func get_web_origin() -> Vector3:
 	if hand_attachment != null:
@@ -1452,6 +1601,7 @@ func update_character_animation(delta: float):
 			movement_input_snapshot,
 			wall_crawl_controller.tangent_velocity
 		)
+		mixamo_hero_presentation.update_pose_layer(delta, build_pose_inputs())
 		return
 
 	var local_velocity := hero_root.global_transform.basis.inverse() * player.velocity
@@ -1551,6 +1701,47 @@ func update_character_animation(delta: float):
 		target_right_arm_rotation,
 		wall_pose_weight if wall_crawl_controller.active else blend
 	)
+	apply_fallback_combat_pose()
+
+func build_pose_inputs() -> Dictionary:
+	var inputs := {
+		"forward": PresentationFacingScript.forward_for_yaw(hero_root.rotation.y),
+		"velocity": player.velocity,
+		"web_active": web_active,
+		"web_anchor": web_anchor,
+		"action": "",
+		"progress": -1.0,
+		"action_target": Vector3.ZERO
+	}
+	if combat != null and not web_active and not wall_crawl_controller.active:
+		var progress: float = combat.get_pose_progress()
+		if progress >= 0.0:
+			inputs["action"] = combat.pose_action
+			inputs["progress"] = progress
+			inputs["action_target"] = combat.pose_target
+	return inputs
+
+# Simple combat poses for the procedural fallback hero (no Mixamo assets).
+func apply_fallback_combat_pose():
+	if combat == null or left_arm_pivot == null:
+		return
+	var progress: float = combat.get_pose_progress()
+	if progress < 0.0 or web_active:
+		return
+	var strike: float = sin(clampf(progress, 0.0, 1.0) * PI)
+	match String(combat.pose_action):
+		"jab", "air_jab", "web_shot":
+			left_arm_pivot.rotation.x = 1.5 * strike
+		"cross", "air_cross", "hook", "yank_bash", "yank":
+			right_arm_pivot.quaternion = Quaternion(Vector3.RIGHT, 1.5 * strike)
+		"finisher", "launcher", "air_kick":
+			right_leg_pivot.rotation.x = 1.6 * strike
+		"dive_kick":
+			right_leg_pivot.rotation.x = 1.2
+			left_leg_pivot.rotation.x = -0.4
+		"grab", "throw":
+			left_arm_pivot.rotation.x = 2.8
+			right_arm_pivot.quaternion = Quaternion(Vector3.RIGHT, 2.8)
 
 func update_camera(delta: float):
 	if player == null or camera == null:
@@ -1660,6 +1851,21 @@ func update_camera(delta: float):
 		camera.global_position = resolve_camera_position(look_target, smoothed_position)
 	camera.look_at(look_target, Vector3.UP)
 	camera.rotate_object_local(Vector3.FORWARD, camera_bank)
+	update_speed_lines(delta)
+
+func update_speed_lines(delta: float):
+	if speed_lines_material == null:
+		return
+	var speed: float = player.velocity.length()
+	var target: float = 0.0
+	if not player.is_on_floor():
+		target = clampf((speed - 36.0) / 40.0, 0.0, 1.0)
+	var current: float = float(speed_lines_material.get_shader_parameter("intensity"))
+	var blend: float = 1.0 - exp(-6.0 * delta)
+	speed_lines_material.set_shader_parameter("intensity", lerpf(current, target, blend))
+	var view: Vector2 = get_viewport().get_visible_rect().size
+	if view.y > 0.0:
+		speed_lines_material.set_shader_parameter("aspect", Vector2(view.x / view.y, 1.0))
 
 func update_camera_diagonal_steering(delta: float) -> void:
 	var state_name: String = get_traversal_state_name()
@@ -1758,6 +1964,7 @@ func resolve_camera_position(look_target: Vector3, desired_position: Vector3) ->
 			desired_position
 		)
 		query.exclude = [player.get_rid()]
+		query.collision_mask = 1
 		query.collide_with_areas = false
 		query.collide_with_bodies = true
 		var result: Dictionary = get_world_3d().direct_space_state.intersect_ray(query)
@@ -1779,85 +1986,18 @@ func create_web_line():
 	add_child(web_line)
 
 func update_web_line():
-	if web_mesh == null:
-		return
-	web_mesh.clear_surfaces()
-	if not web_active:
-		return
-	web_mesh.surface_begin(Mesh.PRIMITIVE_LINES, web_material)
-	web_mesh.surface_add_vertex(get_web_origin())
-	web_mesh.surface_add_vertex(web_anchor)
-	web_mesh.surface_end()
-
-func create_floor():
-	var ground := StaticBody3D.new()
-	ground.name = "CityGround"
-
-	var ground_mesh := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(900.0, 1.0, 900.0)
-	ground_mesh.mesh = mesh
-
-	var asphalt := StandardMaterial3D.new()
-	asphalt.albedo_color = Color(0.035, 0.045, 0.060)
-	asphalt.metallic = 0.05
-	asphalt.roughness = 0.88
-	ground_mesh.material_override = asphalt
-
-	var collision := CollisionShape3D.new()
-	var shape := BoxShape3D.new()
-	shape.size = Vector3(900.0, 1.0, 900.0)
-	collision.shape = shape
-
-	ground.position = Vector3(0.0, -0.5, 0.0)
-	ground.add_child(ground_mesh)
-	ground.add_child(collision)
-	add_child(ground)
-
-	create_plaza()
-	create_road_markings()
-
-func create_plaza():
-	var plaza := MeshInstance3D.new()
-	var plaza_mesh := BoxMesh.new()
-	plaza_mesh.size = Vector3(132.0, 0.12, 132.0)
-	plaza.mesh = plaza_mesh
-	plaza.position = Vector3(0.0, 0.07, 0.0)
-	var stone := StandardMaterial3D.new()
-	stone.albedo_color = Color(0.23, 0.25, 0.29)
-	stone.roughness = 0.93
-	plaza.material_override = stone
-	add_child(plaza)
-
-func create_road_markings():
-	var line_material := StandardMaterial3D.new()
-	line_material.albedo_color = Color(0.95, 0.68, 0.13)
-	line_material.emission_enabled = true
-	line_material.emission = Color(0.36, 0.18, 0.02)
-	line_material.emission_energy_multiplier = 0.35
-
-	for offset in [-72.0, 72.0]:
-		var stripe_x := MeshInstance3D.new()
-		var stripe_x_mesh := BoxMesh.new()
-		stripe_x_mesh.size = Vector3(900.0, 0.03, 0.28)
-		stripe_x.mesh = stripe_x_mesh
-		stripe_x.position = Vector3(0.0, 0.03, offset)
-		stripe_x.material_override = line_material
-		add_child(stripe_x)
-
-		var stripe_z := MeshInstance3D.new()
-		var stripe_z_mesh := BoxMesh.new()
-		stripe_z_mesh.size = Vector3(0.28, 0.03, 900.0)
-		stripe_z.mesh = stripe_z_mesh
-		stripe_z.position = Vector3(offset, 0.03, 0.0)
-		stripe_z.material_override = line_material
-		add_child(stripe_z)
+	# Drawn by ComicFx as a camera-facing ribbon instead of a 1px line.
+	if comic_fx != null:
+		comic_fx.set_active_web(web_active, get_web_origin(), web_anchor)
 
 func create_player():
 	player = CharacterBody3D.new()
 	player.name = "Player"
 	player.position = Vector3(0.0, 4.0, 0.0)
 	player.floor_snap_length = 0.3
+	# Player on layer 2 so street thugs (layer 3, mask 1) never shove him.
+	player.collision_layer = 2
+	player.collision_mask = 1
 
 	var collision := CollisionShape3D.new()
 	var capsule_shape := CapsuleShape3D.new()
@@ -1954,6 +2094,7 @@ func create_player():
 	camera.name = "Camera"
 	camera.current = true
 	camera.fov = swing_tuning.camera_base_fov
+	camera.far = 1100.0
 	add_child(camera)
 	update_camera(0.0)
 
@@ -1994,9 +2135,11 @@ func create_lighting():
 	sun.rotation_degrees = Vector3(-48.0, -32.0, 0.0)
 	sun.light_color = Color(1.0, 0.84, 0.70)
 	sun.light_energy = 1.35
-	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 260.0
+	sun.shadow_enabled = sun_shadows_enabled
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 140.0
 	add_child(sun)
+	sun_light = sun
 
 	var sky_material := ProceduralSkyMaterial.new()
 	sky_material.sky_top_color = Color(0.075, 0.19, 0.38)
@@ -2027,7 +2170,12 @@ func create_lighting():
 	environment.fog_enabled = true
 	environment.fog_light_color = Color(0.58, 0.62, 0.76)
 	environment.fog_light_energy = 0.72
-	environment.fog_density = 0.0012
+	# Depth fog hides the edge of the streamed city.
+	environment.fog_mode = Environment.FOG_MODE_DEPTH
+	environment.fog_depth_begin = 240.0
+	environment.fog_depth_end = 760.0
+	environment.fog_depth_curve = 1.2
+	environment.fog_density = 0.9
 	environment.fog_height = 12.0
 	environment.fog_height_density = 0.026
 	environment.fog_sun_scatter = 0.32
@@ -2041,24 +2189,6 @@ func create_lighting():
 	current_environment = environment
 	world_environment_node = world_environment
 	add_child(world_environment_node)
-
-func create_city():
-	create_city_materials()
-	for x in range(-CITY_EXTENT, CITY_EXTENT + 1, BUILDING_SPACING):
-		for z in range(-CITY_EXTENT, CITY_EXTENT + 1, BUILDING_SPACING):
-			if abs(x) < 70 and abs(z) < 70:
-				continue
-			var width := randf_range(16.0, 25.0)
-			var depth := randf_range(16.0, 25.0)
-			var height := randf_range(35.0, 120.0)
-			var building_position := Vector3(float(x) + randf_range(-4.0, 4.0), height / 2.0, float(z) + randf_range(-4.0, 4.0))
-			create_building(building_position, Vector3(width, height, depth))
-
-func register_comic_city_mesh(mesh_instance: MeshInstance3D) -> void:
-	comic_city_meshes.append(mesh_instance)
-	comic_city_original_materials[mesh_instance.get_instance_id()] = (
-		mesh_instance.material_override
-	)
 
 func toggle_comic_visual_mode() -> void:
 	set_comic_visual_mode(not comic_visual_mode_enabled)
@@ -2081,31 +2211,8 @@ func set_comic_visual_mode(enabled: bool) -> void:
 	update_comic_visual_label()
 
 func apply_comic_city_visuals(enabled: bool) -> void:
-	if enabled:
-		var outline_material := comic_visual_tuning.create_outline_material(
-			comic_visual_tuning.building_outline_width_px,
-			comic_visual_tuning.building_outline_color
-		)
-		for mesh_instance in comic_city_meshes:
-			var mesh_id: int = mesh_instance.get_instance_id()
-			var source_material: Material = comic_city_original_materials[mesh_id]
-			mesh_instance.material_override = (
-				comic_visual_tuning.create_toon_material(source_material)
-			)
-			if mesh_instance.name == "BuildingMesh":
-				_ensure_comic_outline(
-					mesh_instance,
-					outline_material,
-					comic_city_outline_instances
-				)
-	for outline_instance in comic_city_outline_instances:
-		if is_instance_valid(outline_instance):
-			outline_instance.visible = enabled
-	for mesh_instance in comic_city_meshes:
-		if not enabled and is_instance_valid(mesh_instance):
-			mesh_instance.material_override = comic_city_original_materials[
-				mesh_instance.get_instance_id()
-			]
+	if city_streamer != null:
+		city_streamer.set_comic_mode(enabled)
 
 func apply_comic_fallback_visuals(enabled: bool) -> void:
 	if procedural_hero_root == null:
@@ -2199,150 +2306,27 @@ func update_comic_visual_label() -> void:
 			else "Visual Mode: Current Mode (F4 to switch)"
 		)
 
-func create_city_materials():
-	var facade_colors: Array[Color] = [
-		Color(0.50, 0.27, 0.22),
-		Color(0.59, 0.43, 0.31),
-		Color(0.26, 0.36, 0.47),
-		Color(0.40, 0.43, 0.48),
-		Color(0.34, 0.27, 0.39),
-		Color(0.58, 0.53, 0.43),
-		Color(0.25, 0.39, 0.39),
-		Color(0.52, 0.34, 0.39)
-	]
-	for color in facade_colors:
-		var facade := StandardMaterial3D.new()
-		facade.albedo_color = color
-		facade.metallic = 0.08
-		facade.roughness = 0.76
-		building_materials.append(facade)
-
-	var dark_windows := StandardMaterial3D.new()
-	dark_windows.albedo_color = Color(0.035, 0.075, 0.12)
-	dark_windows.metallic = 0.42
-	dark_windows.roughness = 0.28
-	window_materials.append(dark_windows)
-	window_materials.append(create_emissive_window_material(
-		Color(0.95, 0.50, 0.20),
-		Color(0.85, 0.33, 0.09),
-		0.9
-	))
-	window_materials.append(create_emissive_window_material(
-		Color(0.38, 0.68, 1.0),
-		Color(0.18, 0.42, 0.95),
-		0.8
-	))
-	window_materials.append(create_emissive_window_material(
-		Color(1.0, 0.73, 0.42),
-		Color(0.95, 0.54, 0.22),
-		0.72
-	))
-
-	rooftop_cap_material = StandardMaterial3D.new()
-	rooftop_cap_material.albedo_color = Color(0.075, 0.085, 0.12)
-	rooftop_cap_material.metallic = 0.32
-	rooftop_cap_material.roughness = 0.52
-
-func create_emissive_window_material(
-	window_color: Color,
-	emission_color: Color,
-	emission_energy: float
-) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = window_color
-	material.metallic = 0.38
-	material.roughness = 0.26
-	material.emission_enabled = true
-	material.emission = emission_color
-	material.emission_energy_multiplier = emission_energy
-	return material
-
-func create_building(building_position: Vector3, building_size: Vector3):
-	var building := StaticBody3D.new()
-	building.name = "Building"
-	building.add_to_group("traversal_walls")
-	building.position = building_position
-
-	var building_mesh := MeshInstance3D.new()
-	building_mesh.name = "BuildingMesh"
-	var box_mesh := BoxMesh.new()
-	box_mesh.size = building_size
-	building_mesh.mesh = box_mesh
-	building_mesh.material_override = building_materials[randi() % building_materials.size()]
-	register_comic_city_mesh(building_mesh)
-
-	var building_collision := CollisionShape3D.new()
-	var box_shape := BoxShape3D.new()
-	box_shape.size = building_size
-	building_collision.shape = box_shape
-
-	building.add_child(building_mesh)
-	building.add_child(building_collision)
-	add_child(building)
-
-	add_rooftop_cap(building, building_size)
-	add_window_bands(building, building_size)
-
-	if randf() > 0.62:
-		add_rooftop_unit(building, building_size)
-
-func add_rooftop_cap(building: StaticBody3D, building_size: Vector3):
-	var cap := MeshInstance3D.new()
-	var cap_mesh := BoxMesh.new()
-	cap_mesh.size = Vector3(building_size.x + 1.0, 0.65, building_size.z + 1.0)
-	cap.mesh = cap_mesh
-	cap.position = Vector3(0.0, building_size.y / 2.0 + 0.33, 0.0)
-	cap.material_override = rooftop_cap_material
-	building.add_child(cap)
-	register_comic_city_mesh(cap)
-
-func add_window_bands(building: StaticBody3D, building_size: Vector3):
-	var band_count := clampi(int(building_size.y / 16.0), 2, 6)
-	for band_index in range(band_count):
-		var y_position := -building_size.y / 2.0 + 8.0 + band_index * ((building_size.y - 12.0) / float(band_count))
-		var window_material_index: int = 0
-		if randf() > 0.42:
-			window_material_index = randi_range(1, window_materials.size() - 1)
-		var window_material: StandardMaterial3D = window_materials[window_material_index]
-
-		var front_band := MeshInstance3D.new()
-		var front_mesh := BoxMesh.new()
-		front_mesh.size = Vector3(building_size.x * 0.74, 1.35, 0.12)
-		front_band.mesh = front_mesh
-		front_band.position = Vector3(0.0, y_position, -building_size.z / 2.0 - 0.07)
-		front_band.material_override = window_material
-		building.add_child(front_band)
-
-		var side_band := MeshInstance3D.new()
-		var side_mesh := BoxMesh.new()
-		side_mesh.size = Vector3(0.12, 1.35, building_size.z * 0.74)
-		side_band.mesh = side_mesh
-		side_band.position = Vector3(building_size.x / 2.0 + 0.07, y_position, 0.0)
-		side_band.material_override = window_material
-		building.add_child(side_band)
-
-func add_rooftop_unit(building: StaticBody3D, building_size: Vector3):
-	var unit := MeshInstance3D.new()
-	var unit_mesh := BoxMesh.new()
-	unit_mesh.size = Vector3(3.8, 2.2, 3.8)
-	unit.mesh = unit_mesh
-	unit.position = Vector3(building_size.x * 0.18, building_size.y / 2.0 + 1.45, building_size.z * 0.16)
-	var unit_material := StandardMaterial3D.new()
-	unit_material.albedo_color = Color(0.12, 0.15, 0.18)
-	unit_material.metallic = 0.58
-	unit_material.roughness = 0.46
-	unit.material_override = unit_material
-	building.add_child(unit)
-	register_comic_city_mesh(unit)
-
 func create_crosshair():
 	var canvas := CanvasLayer.new()
 	canvas.name = "Interface"
+	speed_lines_material = ShaderMaterial.new()
+	speed_lines_material.shader = SPEED_LINES_SHADER
+	speed_lines_material.set_shader_parameter("intensity", 0.0)
+	speed_lines_rect = ColorRect.new()
+	speed_lines_rect.name = "SpeedLines"
+	speed_lines_rect.material = speed_lines_material
+	speed_lines_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	speed_lines_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	canvas.add_child(speed_lines_rect)
 	var help := Label.new()
-	help.text = "WASD: move, steer, swing, or crawl on a wall | Space: jump/double jump, climb on web, or wall jump\nAirborne or moving into a wall: automatic wall grab | Tap F: detach from a wall\nHold/release left mouse: attach/detach web | Q + left mouse: shoot web behind | Mouse wheel: orbit camera\nRight mouse: emergency web release | R: reset | F3: telemetry | F4: visual mode"
+	help_label = help
 	help.position = Vector2(14.0, 12.0)
 	help.add_theme_font_size_override("font_size", 16)
+	help.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.08))
+	help.add_theme_constant_override("outline_size", 4)
 	canvas.add_child(help)
+	update_help_text()
+	create_web_anchor_marker()
 	visual_mode_label = Label.new()
 	visual_mode_label.name = "VisualMode"
 	visual_mode_label.position = Vector2(14.0, 116.0)
@@ -2362,10 +2346,67 @@ func create_crosshair():
 	canvas.add_child(web_target_indicator)
 	add_child(canvas)
 
+func update_help_text():
+	if help_label == null:
+		return
+	if not help_expanded:
+		help_label.text = "H: show controls"
+		return
+	help_label.text = (
+		"MOVE  WASD | Space: jump (hold = higher), double jump, climb web, wall jump\n"
+		+ "WEB  Hold/release left mouse: swing | Double-click: web zip | Q + click: web behind | Right mouse: let go\n"
+		+ "SWING  E: speed boost | Space: climb web | F: web to nearby wall | walls grab automatically\n"
+		+ "FIGHT  E: punch combo | C: launcher kick (then Space to follow) / air: dive kick | Shift: dodge\n"
+		+ "WEB FIGHT  V: web shot (web downed thugs to keep them down) | V+E: yank & bash | V+C: web dive kick | V+S: yank & toss | F: grab & throw\n"
+		+ "Mouse wheel: orbit camera | R: reset | F3: telemetry | F4: visual mode | F5: swing solver | F6: shadows | H: hide"
+	)
+
+func create_web_anchor_marker():
+	web_anchor_marker = MeshInstance3D.new()
+	web_anchor_marker.name = "WebAnchorMarker"
+	var marker_mesh := SphereMesh.new()
+	marker_mesh.radius = 0.5
+	marker_mesh.height = 1.0
+	marker_mesh.radial_segments = 4
+	marker_mesh.rings = 2
+	web_anchor_marker.mesh = marker_mesh
+	var marker_material := StandardMaterial3D.new()
+	marker_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	marker_material.albedo_color = Color(0.2, 1.0, 0.85, 0.85)
+	marker_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	marker_material.no_depth_test = true
+	web_anchor_marker.material_override = marker_material
+	web_anchor_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	web_anchor_marker.visible = false
+	add_child(web_anchor_marker)
+
+func create_city_streamer():
+	city_streamer = CityStreamerScript.new()
+	city_streamer.name = "City"
+	add_child(city_streamer)
+	city_streamer.setup(comic_visual_tuning, comic_visual_mode_enabled)
+	city_streamer.prime(player.global_position)
+
+func create_comic_fx_and_combat():
+	comic_fx = ComicFxScript.new()
+	comic_fx.name = "ComicFx"
+	add_child(comic_fx)
+	comic_fx.setup(camera)
+	crime_spawner = CrimeSpawnerScript.new()
+	crime_spawner.name = "StreetCrime"
+	add_child(crime_spawner)
+	combat = CombatControllerScript.new()
+	combat.name = "Combat"
+	add_child(combat)
+	crime_spawner.setup(combat, comic_visual_tuning)
+	combat.setup(self, comic_fx, combat_tuning, crime_spawner)
+
 func reset_player():
 	resetting_player = true
 	wall_crawl_controller.reset()
 	release_web()
+	sticky_web_anchor = Vector3.ZERO
+	sticky_web_body = null
 	player.global_position = Vector3(0.0, 5.0, 0.0)
 	player.velocity = Vector3.ZERO
 	character_heading_yaw = 0.0

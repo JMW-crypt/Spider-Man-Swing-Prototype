@@ -9,19 +9,29 @@ A Godot-based web swinging prototype inspired by Spider-Man 2.
 - Experimental traversal mechanics
 
 ## Controls
-- **WASD:** Ground movement, airborne and swing steering, and wall movement.
-- **Space:** Jump/double jump, climb an attached web, or wall jump.
-- **Left mouse:** Hold to attach a web; release to detach.
-- **Q + left mouse:** Prefer a visible building target behind the player.
-- **Automatic wall grab:** Airborne near a valid building wall or moving into
-  one to attach and settle at a stable distance. WASD crawls up, down, and
-  sideways; Space wall-jumps.
-- **F:** Tap to deliberately detach from a wall. While web-attached, F releases the
-  web and transitions to a nearby valid wall.
-- **Mouse wheel:** Orbit the camera.
-- **Right mouse:** Emergency web release.
-- **R / F3:** Reset the player / toggle traversal telemetry.
-- **E / Left Shift:** Unassigned; reserved for future controls.
+Press **H** in game to show this list.
+
+**Movement**
+- **WASD:** Move, steer swings, crawl on walls.
+- **Space:** Jump (hold for a higher jump), double jump, climb your web while swinging, wall jump.
+- **Walls:** Grab automatically when you move into one. **F** detaches; while swinging, **F** webs you to a nearby wall.
+
+**Web**
+- **Hold / release left mouse:** Swing / let go (the web lingers and droops after release).
+- **Double-click:** Web zip. **Q + click:** Web a building behind you. **Right mouse:** Emergency release.
+- **E while swinging:** Speed boost (Ultimate Spider-Man style).
+
+**Combat** (street crime appears around the city, marked by a red **!**)
+- **E:** Punch combo (4 hits; the last knocks down). In the air near a thug: air juggle combo.
+- **C:** Launcher kick (press **Space** right after to leap up and juggle). In the air: dive kick.
+- **V:** Web shot. Three shots web a thug up; web a *downed* thug and he stays down.
+- **V+E:** Web yank & bash. **V+C:** Web dive kick. **V+S:** Web yank & toss.
+- **F (on the ground):** Grab & throw. Thrown thugs bowl over their friends.
+- **Left Shift:** Dodge. Dodge on the spider-sense warning for slow-mo and bonus counter damage.
+
+**Other**
+- **Mouse wheel:** Orbit camera. **R:** Reset. **F3:** Telemetry. **F4:** Comic / plain visuals.
+- **F5:** Pendulum / legacy swing physics. **F6:** Sun shadows (off by default for integrated GPUs).
 
 ## Roadmap
 - Better web physics

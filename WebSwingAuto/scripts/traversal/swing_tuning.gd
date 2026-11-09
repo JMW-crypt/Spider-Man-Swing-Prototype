@@ -71,3 +71,39 @@ extends Resource
 @export var camera_bank_turn_rate_scale: float = 0.30
 @export var camera_bank_swing_weight: float = 0.22
 @export var camera_bank_smoothing: float = 4.0
+
+@export_group("Pendulum Rope")
+# Rope counts as taut within this distance of its length (units).
+@export var pendulum_slack_tolerance: float = 0.05
+# Outward speed (units/s) above which the rope "snaps" taut and redirects
+# speed along the swing instead of only cancelling it.
+@export var pendulum_snap_speed: float = 3.0
+# 0 = a snap-taut deletes outward speed, 1 = all of it becomes swing speed.
+@export_range(0.0, 1.0, 0.01) var pendulum_snap_tangent_retention: float = 0.8
+# Height of the rope's physics attachment above the body origin. Physics uses
+# this fixed point so hand animation can't jitter the rope; the drawn web
+# still starts at the animated hand.
+@export var rope_attach_height: float = 1.2
+# Above max_swing_speed, bleed speed at this rate instead of hard clamping.
+# 0 restores the legacy hard clamp.
+@export var overspeed_deceleration: float = 40.0
+
+@export_group("Swing Release")
+# Small launch on a deliberate left-mouse release, only while moving fast and
+# not plummeting. Set both to 0 to disable.
+@export var release_boost_min_speed: float = 12.0
+@export var release_boost_forward: float = 3.0
+@export var release_boost_upward: float = 4.0
+
+@export_group("USM Extras")
+# Tap punch (E) while swinging for a burst of speed, as in Ultimate Spider-Man.
+@export var swing_speed_boost: float = 11.0
+@export var swing_speed_boost_cooldown: float = 0.8
+# Holding Space after a jump lowers gravity while rising, for a higher jump.
+@export var jump_hold_time: float = 0.38
+@export_range(0.0, 1.0, 0.01) var jump_hold_gravity_scale: float = 0.45
+# The rope shortens so your feet stay this far above the street at the bottom of the arc.
+@export var swing_ground_clearance: float = 2.5
+@export var rope_auto_shorten_speed: float = 16.0
+# Score bonus that keeps the current web target from flickering away.
+@export var web_target_stickiness: float = 0.12

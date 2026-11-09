@@ -4,3 +4,8 @@
 
 [resource]
 script = ExtResource("1")
+jump_force = 22.0
+swing_forward_force = 20.0
+swing_side_force = 28.0
+swing_reverse_force = 16.0
+web_attach_yank_impulse = 6.0

@@ -9,14 +9,20 @@ const OUTLINE_SHADER = preload("res://shaders/comic_outline.gdshader")
 @export var shadow_tint: Color = Color(0.40, 0.32, 0.66, 1.0)
 @export var rim_color: Color = Color(0.35, 0.82, 1.0, 1.0)
 @export_range(0.0, 1.0, 0.01) var rim_strength: float = 0.24
+# Halftone dots inside shadowed areas (0 disables).
+@export_range(0.0, 1.0, 0.01) var halftone_strength: float = 0.32
 @export_range(0.5, 4.0, 0.1) var character_outline_width_px: float = 2.3
-@export_range(0.5, 3.0, 0.1) var building_outline_width_px: float = 1.15
+@export_range(0.5, 3.0, 0.1) var building_outline_width_px: float = 1.6
 @export var character_outline_color: Color = Color(0.035, 0.025, 0.10, 1.0)
 @export var building_outline_color: Color = Color(0.055, 0.055, 0.16, 1.0)
 @export var ambient_light_color: Color = Color(0.58, 0.62, 0.92, 1.0)
 @export_range(0.0, 2.0, 0.01) var ambient_light_energy: float = 0.78
-@export var fog_color: Color = Color(0.47, 0.68, 0.91, 1.0)
+@export var fog_color: Color = Color(0.62, 0.80, 0.97, 1.0)
 @export_range(0.0, 0.01, 0.0001) var fog_density: float = 0.00045
+@export var fog_depth_begin: float = 230.0
+@export var fog_depth_end: float = 760.0
+@export_range(0.0, 1.0, 0.01) var fog_max_opacity: float = 0.92
+@export var sky_top_color: Color = Color(0.16, 0.38, 0.84, 1.0)
 @export_range(0.0, 2.0, 0.01) var glow_intensity: float = 0.42
 @export_range(0.0, 1.0, 0.01) var glow_bloom: float = 0.10
 @export_range(0.5, 2.0, 0.01) var contrast: float = 1.20
@@ -48,6 +54,7 @@ func create_toon_material(source_material: Material) -> ShaderMaterial:
 	toon_material.set_shader_parameter("ambient_fill_strength", ambient_fill_strength)
 	toon_material.set_shader_parameter("rim_color", rim_color)
 	toon_material.set_shader_parameter("rim_strength", rim_strength)
+	toon_material.set_shader_parameter("halftone_strength", halftone_strength * 0.6)
 	toon_material_cache[material_key] = toon_material
 	return toon_material
 
@@ -72,7 +79,24 @@ func create_comic_environment(source_environment: Environment) -> Environment:
 	comic_environment.fog_enabled = true
 	comic_environment.fog_light_color = fog_color
 	comic_environment.fog_light_energy = 0.84
-	comic_environment.fog_density = fog_density
+	# Depth fog: crisp inked buildings up close, a flat comic haze far away
+	# that also hides the edge of the streamed city.
+	comic_environment.fog_mode = Environment.FOG_MODE_DEPTH
+	comic_environment.fog_depth_begin = fog_depth_begin
+	comic_environment.fog_depth_end = fog_depth_end
+	comic_environment.fog_depth_curve = 1.1
+	comic_environment.fog_density = fog_max_opacity
+	if comic_environment.sky != null and comic_environment.sky.sky_material is ProceduralSkyMaterial:
+		var comic_sky := comic_environment.sky.sky_material.duplicate() as ProceduralSkyMaterial
+		comic_sky.sky_top_color = sky_top_color
+		comic_sky.sky_horizon_color = fog_color
+		comic_sky.ground_horizon_color = fog_color
+		comic_sky.sky_curve = 0.25
+		comic_sky.sun_angle_max = 6.0
+		var sky := Sky.new()
+		sky.sky_material = comic_sky
+		sky.radiance_size = Sky.RADIANCE_SIZE_32
+		comic_environment.sky = sky
 	comic_environment.fog_height = 12.0
 	comic_environment.fog_height_density = 0.014
 	comic_environment.fog_sun_scatter = 0.18

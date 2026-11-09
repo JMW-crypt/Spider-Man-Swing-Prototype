@@ -40,6 +40,10 @@ const SPRINT_ANIMATION_SPEED_SCALE := 1.25
 const ComicVisualTuningScript = preload(
 	"res://scripts/presentation/comic_visual_tuning.gd"
 )
+const ProceduralPoseModifierScript = preload(
+	"res://scripts/presentation/procedural_pose_modifier.gd"
+)
+const POSE_LIMBS := ["right_arm", "left_arm", "right_leg", "left_leg"]
 
 var character_root: Node3D
 var model_orientation_root: Node3D
@@ -62,6 +66,10 @@ var flip_root_motion_tracks_removed: int = 0
 var comic_original_materials: Dictionary = {}
 var comic_outline_instances: Array[MeshInstance3D] = []
 var comic_outline_material: ShaderMaterial
+var pose_modifier
+var pose_state: Dictionary = {}
+var pose_spine := Quaternion.IDENTITY
+var pose_spine_weight := 0.0
 
 func initialize() -> bool:
 	var character_scene := ResourceLoader.load(CHARACTER_SCENE_PATH) as PackedScene
@@ -105,7 +113,156 @@ func initialize() -> bool:
 		character_root = null
 		return false
 	_create_animation_tree()
+	_create_pose_modifier()
 	return true
+
+func _create_pose_modifier() -> void:
+	pose_modifier = ProceduralPoseModifierScript.new()
+	pose_modifier.name = "ProceduralPose"
+	character_skeleton.add_child(pose_modifier)
+	if not pose_modifier.bind(character_skeleton):
+		push_warning("Procedural pose layer disabled: Mixamo limb bones not found.")
+		pose_modifier.queue_free()
+		pose_modifier = null
+		return
+	for limb in POSE_LIMBS:
+		pose_state[limb] = {"upper": Vector3.DOWN, "lower": Vector3.DOWN, "weight": 0.0}
+
+func _bone_world_position(bone_name: String) -> Vector3:
+	var id: int = character_skeleton.find_bone(bone_name)
+	if id < 0:
+		return character_skeleton.global_position
+	return character_skeleton.global_transform * character_skeleton.get_bone_global_pose(id).origin
+
+# Procedural layer over the clips: web arm reaches for the anchor, legs trail
+# and tuck through the swing arc, and combat moves get punches/kicks/web shots.
+# inputs: forward, velocity, web_active, web_anchor, action, progress, action_target
+func update_pose_layer(delta: float, inputs: Dictionary) -> void:
+	if pose_modifier == null:
+		return
+	var forward: Vector3 = inputs.get("forward", Vector3.FORWARD)
+	forward.y = 0.0
+	forward = forward.normalized() if forward.length_squared() > 0.0001 else Vector3.FORWARD
+	var up := Vector3.UP
+	var right: Vector3 = forward.cross(up).normalized()
+	var velocity: Vector3 = inputs.get("velocity", Vector3.ZERO)
+	var action: String = inputs.get("action", "")
+	var progress: float = inputs.get("progress", -1.0)
+	var strike := 0.0
+	if progress >= 0.0:
+		strike = smoothstep(0.0, 0.3, progress) * (1.0 - smoothstep(0.7, 1.0, progress))
+	var targets: Dictionary = {}
+	var spine_target := Quaternion.IDENTITY
+	var spine_weight := 0.0
+
+	if inputs.get("web_active", false):
+		var anchor: Vector3 = inputs.get("web_anchor", Vector3.ZERO)
+		var to_anchor: Vector3 = (anchor - _bone_world_position("mixamorig_RightArm")).normalized()
+		targets["right_arm"] = [to_anchor, to_anchor, 0.95]
+		var speed: float = velocity.length()
+		var trail: float = clampf(speed / 60.0, 0.0, 1.0)
+		var travel: Vector3 = velocity / speed if speed > 1.0 else forward
+		var rising: float = clampf(velocity.y / 18.0, 0.0, 1.0)
+		var trail_upper: Vector3 = (-up - travel * (0.35 + 0.5 * trail)).normalized()
+		var trail_lower: Vector3 = (-up * 0.7 - travel * (0.6 + 0.6 * trail)).normalized()
+		var tuck_upper: Vector3 = (-up * 0.55 + forward * 0.8).normalized()
+		var tuck_lower: Vector3 = (-up - forward * 0.25).normalized()
+		var upper: Vector3 = trail_upper.lerp(tuck_upper, rising).normalized()
+		var lower: Vector3 = trail_lower.lerp(tuck_lower, rising).normalized()
+		targets["left_leg"] = [(upper - right * 0.1).normalized(), lower, 0.75]
+		targets["right_leg"] = [(upper + right * 0.1 + forward * 0.2).normalized(), lower, 0.75]
+		targets["left_arm"] = [(-up * 0.35 - right * 0.85 - forward * 0.15).normalized(), (-up * 0.2 - right * 0.8 + forward * 0.3).normalized(), 0.55]
+		spine_target = Quaternion(right, -0.25 * trail)
+		spine_weight = 0.6
+	elif action != "" and progress >= 0.0:
+		var guard_upper: Vector3 = (forward * 0.55 - up * 0.45).normalized()
+		var guard_lower: Vector3 = (forward * 0.35 + up * 0.8).normalized()
+		var target_dir: Vector3 = forward
+		var action_target: Vector3 = inputs.get("action_target", Vector3.ZERO)
+		if action_target != Vector3.ZERO:
+			target_dir = (action_target - _bone_world_position("mixamorig_LeftArm")).normalized()
+		match action:
+			"jab", "air_jab":
+				targets["left_arm"] = [forward, forward, strike]
+				targets["right_arm"] = [guard_upper, guard_lower, 0.6]
+				spine_target = Quaternion(up, 0.25 * strike)
+				spine_weight = 1.0
+			"cross", "air_cross", "yank_bash":
+				targets["right_arm"] = [forward, forward, strike]
+				targets["left_arm"] = [guard_upper, guard_lower, 0.6]
+				spine_target = Quaternion(up, -0.35 * strike)
+				spine_weight = 1.0
+			"hook":
+				var hook: Vector3 = (forward * 0.6 - right * 0.8).normalized()
+				targets["right_arm"] = [hook, (forward - right * 0.2).normalized(), strike]
+				targets["left_arm"] = [guard_upper, guard_lower, 0.6]
+				spine_target = Quaternion(up, 0.5 * strike)
+				spine_weight = 1.0
+			"finisher", "air_kick":
+				var kick: Vector3 = (forward + up * 0.35).normalized()
+				targets["right_leg"] = [kick, kick, strike]
+				targets["left_arm"] = [(-forward * 0.4 - up * 0.6 - right * 0.4).normalized(), Vector3.ZERO, 0.5 * strike]
+				spine_target = Quaternion(right, 0.3 * strike)
+				spine_weight = 1.0
+			"launcher":
+				var rise: Vector3 = (forward * 0.35 + up).normalized()
+				targets["right_leg"] = [rise, rise, strike]
+				spine_target = Quaternion(right, 0.45 * strike)
+				spine_weight = 1.0
+			"air_spike":
+				var slam: Vector3 = (forward * 0.5 - up).normalized()
+				var wind: Vector3 = (up + forward * 0.2).normalized()
+				var arm_dir: Vector3 = wind.lerp(slam, smoothstep(0.2, 0.5, progress)).normalized()
+				targets["right_arm"] = [arm_dir, arm_dir, 0.95]
+				targets["left_arm"] = [arm_dir, arm_dir, 0.95]
+			"dive_kick":
+				var dive: Vector3 = (forward * 0.75 - up * 0.65).normalized()
+				targets["right_leg"] = [dive, dive, 0.95]
+				targets["left_leg"] = [(-up * 0.5 + forward * 0.2).normalized(), (-up * 0.6 - forward * 0.8).normalized(), 0.85]
+				targets["right_arm"] = [(-forward * 0.7 + up * 0.4 + right * 0.3).normalized(), Vector3.ZERO, 0.7]
+				targets["left_arm"] = [(-forward * 0.7 + up * 0.4 - right * 0.3).normalized(), Vector3.ZERO, 0.7]
+			"web_shot":
+				targets["left_arm"] = [target_dir, target_dir, maxf(strike, 0.8 * (1.0 - progress))]
+			"yank":
+				var pull: float = smoothstep(0.25, 0.8, progress)
+				targets["right_arm"] = [target_dir, target_dir.lerp(-forward + up * 0.3, pull).normalized(), 0.95]
+				spine_target = Quaternion(right, 0.3 * pull)
+				spine_weight = 1.0
+			"grab", "throw":
+				var overhead: Vector3 = (up + forward * 0.25).normalized()
+				targets["right_arm"] = [overhead, overhead, 0.9]
+				targets["left_arm"] = [overhead, overhead, 0.9]
+			"dodge":
+				spine_target = Quaternion(right, 0.35) * Quaternion(forward, 0.25)
+				spine_weight = 1.0 - progress
+			"hurt":
+				spine_target = Quaternion(right, 0.5)
+				spine_weight = 1.0 - progress
+				targets["right_arm"] = [(forward * 0.3 + up * 0.5 + right * 0.4).normalized(), Vector3.ZERO, 0.5]
+				targets["left_arm"] = [(forward * 0.3 + up * 0.5 - right * 0.4).normalized(), Vector3.ZERO, 0.5]
+			"leap":
+				targets["right_leg"] = [(forward * 0.7 - up * 0.4).normalized(), (-up - forward * 0.3).normalized(), 0.8]
+				targets["left_leg"] = [(forward * 0.5 - up * 0.6).normalized(), (-up - forward * 0.5).normalized(), 0.8]
+
+	var rate: float = 18.0 * delta
+	var blend: float = 1.0 - exp(-16.0 * delta)
+	for limb in POSE_LIMBS:
+		var state: Dictionary = pose_state[limb]
+		var target_weight := 0.0
+		if targets.has(limb):
+			var target: Array = targets[limb]
+			target_weight = target[2]
+			var upper_target: Vector3 = target[0]
+			var lower_target: Vector3 = target[1]
+			if lower_target.length_squared() < 0.0001:
+				lower_target = upper_target
+			state["upper"] = Vector3(state["upper"]).lerp(upper_target, blend).normalized()
+			state["lower"] = Vector3(state["lower"]).lerp(lower_target, blend).normalized()
+		state["weight"] = move_toward(float(state["weight"]), target_weight, rate)
+		pose_modifier.set_limb(limb, state["upper"], state["lower"], state["weight"])
+	pose_spine = pose_spine.slerp(spine_target, blend)
+	pose_spine_weight = move_toward(pose_spine_weight, spine_weight, rate)
+	pose_modifier.set_spine(pose_spine, pose_spine_weight)
 
 func set_comic_visual_mode(
 	enabled: bool,

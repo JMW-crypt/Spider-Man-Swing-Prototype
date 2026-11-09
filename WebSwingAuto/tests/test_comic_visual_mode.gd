@@ -14,11 +14,11 @@ func _run_tests() -> void:
 	if world.world_environment_node.environment != world.comic_environment:
 		_fail("Comic mode activates its environment profile")
 		return
-	if world.comic_city_outline_instances.is_empty():
+	if world.city_streamer.get_outline_instance_count() == 0:
 		_fail("Comic mode creates major-building outlines")
 		return
 	if not (
-		world.comic_city_meshes[0].material_override is ShaderMaterial
+		world.city_streamer.get_any_body_instance().material_override is ShaderMaterial
 	):
 		_fail("Comic mode applies the toon shader to building surfaces")
 		return
@@ -73,7 +73,7 @@ func _run_tests() -> void:
 		_fail("Current mode restores the original environment profile")
 		return
 	if not (
-		world.comic_city_meshes[0].material_override is StandardMaterial3D
+		world.city_streamer.get_any_body_instance().material_override is StandardMaterial3D
 	):
 		_fail("Current mode restores the original building material")
 		return
@@ -103,7 +103,7 @@ func _run_tests() -> void:
 	print(
 		"Comic visual mode tests passed. City outlines=%d character outlines=%d."
 		% [
-			world.comic_city_outline_instances.size(),
+			world.city_streamer.get_outline_instance_count(),
 			world.mixamo_hero_presentation.comic_outline_instances.size()
 		]
 	)
