@@ -11,6 +11,11 @@ enum State {
 }
 
 const ENEMY_LAYER := 4          # physics layer 3
+const WEB_SPLAT_SHADER = preload("res://shaders/web_splat.gdshader")
+# USM threat bubbles: green = aware, yellow = winding up, red = hit incoming.
+const THREAT_GREEN := Color(0.35, 0.95, 0.35)
+const THREAT_YELLOW := Color(1.0, 0.86, 0.15)
+const THREAT_RED := Color(1.0, 0.22, 0.2)
 const WORLD_MASK := 1
 
 var context                     # CombatController (untyped: duck-typed calls)
@@ -46,6 +51,8 @@ var right_arm: Node3D
 var left_leg: Node3D
 var right_leg: Node3D
 var cocoon: MeshInstance3D
+var threat_bubble: Label3D
+var web_splat: MeshInstance3D
 var body_meshes: Array[MeshInstance3D] = []
 var threat_flash_material: Material
 var normal_materials: Dictionary = {}
@@ -124,6 +131,29 @@ func _build_visual(shared: Dictionary) -> void:
 	cocoon.position = Vector3(0.0, 1.05, 0.0)
 	cocoon.visible = false
 	visual_root.add_child(cocoon)
+
+	threat_bubble = Label3D.new()
+	threat_bubble.text = "!"
+	threat_bubble.font_size = 96
+	threat_bubble.pixel_size = 0.009
+	threat_bubble.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	threat_bubble.no_depth_test = true
+	threat_bubble.outline_size = 26
+	threat_bubble.outline_modulate = Color(0.03, 0.03, 0.06)
+	threat_bubble.position = Vector3(0.0, 1.55 * scale_factor, 0.0)
+	threat_bubble.visible = false
+	add_child(threat_bubble)
+
+	web_splat = MeshInstance3D.new()
+	var splat_mesh := PlaneMesh.new()
+	splat_mesh.size = Vector2(2.6, 2.6)
+	web_splat.mesh = splat_mesh
+	var splat_material := ShaderMaterial.new()
+	splat_material.shader = WEB_SPLAT_SHADER
+	web_splat.material_override = splat_material
+	web_splat.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	web_splat.visible = false
+	add_child(web_splat)
 
 func _limb(parent: Node3D, pivot_position: Vector3, mesh: Mesh, size: Vector3, material: Material, outline: Material) -> Node3D:
 	var pivot := Node3D.new()
@@ -439,6 +469,29 @@ func _face(direction: Vector3, delta: float, rate: float) -> void:
 
 # ---------------------------------------------------------------- pose
 
+func _update_threat_bubble() -> void:
+	if threat_bubble == null:
+		return
+	var bubble_on := false
+	var color := THREAT_GREEN
+	var pulse := 1.0
+	match state:
+		State.CHASE, State.RECOVER:
+			bubble_on = true
+		State.WINDUP:
+			bubble_on = true
+			var t: float = state_time / maxf(windup_time, 0.01)
+			color = THREAT_YELLOW if t < 0.55 else THREAT_RED
+			pulse = 1.0 + 0.25 * absf(sin(state_time * 18.0))
+		State.ATTACK:
+			bubble_on = true
+			color = THREAT_RED
+			pulse = 1.3
+	threat_bubble.visible = bubble_on
+	if bubble_on:
+		threat_bubble.modulate = color
+		threat_bubble.scale = Vector3.ONE * pulse
+
 func _update_pose(delta: float) -> void:
 	if visual_root == null:
 		return
@@ -501,9 +554,14 @@ func _update_pose(delta: float) -> void:
 	if cocoon.visible:
 		var amount: float = 1.0 if state == State.DEFEATED or state == State.WEBBED else web_amount
 		cocoon.scale = Vector3(0.6 + 0.4 * amount, 0.5 + 1.4 * amount, 0.5 + 0.3 * amount)
-	var threat: bool = state == State.WINDUP and fmod(state_time, 0.16) < 0.08
+	_update_threat_bubble()
+	if web_splat != null:
+		web_splat.visible = state == State.DEFEATED or state == State.WEBBED
+		if web_splat.visible:
+			web_splat.global_position = Vector3(global_position.x, 0.04, global_position.z)
+			web_splat.global_rotation = Vector3.ZERO
 	for mesh in body_meshes:
-		if threat or flash_time > 0.0:
+		if flash_time > 0.0:
 			mesh.material_override = threat_flash_material
 		else:
 			mesh.material_override = normal_materials[mesh.get_instance_id()]

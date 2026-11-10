@@ -18,6 +18,8 @@ const FLASH_POOL_SIZE := 8
 const STRAND_SEGMENTS := 7
 
 var camera: Camera3D
+# Onomatopoeia text ("POW!", "THWIP!", ...) is turned off by request.
+var words_enabled := false
 var words: Array[Dictionary] = []
 var flashes: Array[Dictionary] = []
 var strands: Array[Dictionary] = []
@@ -74,7 +76,7 @@ func setup(view_camera: Camera3D) -> void:
 		material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		material.no_depth_test = true
-		material.albedo_color = Color(1.0, 1.0, 0.9, 0.0)
+		material.albedo_color = Color(1.0, 0.82, 0.28, 0.0)
 		flash.material_override = material
 		flash.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		flash.visible = false
@@ -94,6 +96,8 @@ func setup(view_camera: Camera3D) -> void:
 	add_child(spider_sense)
 
 func pop_word(at: Vector3, heavy: bool = false, word: String = "", color: Color = Color(0, 0, 0, 0)) -> void:
+	if not words_enabled:
+		return
 	var entry: Dictionary = _oldest(words)
 	var label: Label3D = entry["label"]
 	if word == "":

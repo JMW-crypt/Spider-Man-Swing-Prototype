@@ -3,17 +3,18 @@ extends Node
 
 # Ultimate Spider-Man style combat for the player.
 #
-#   E            Punch string (4 hits, last one knocks down). In the air: air
+# PS2 buttons in brackets (the Ultimate Spider-Man layout).
+#   E [Square]   Punch string (4 hits, last one knocks down). In the air: air
 #                combo that keeps you aloft, 4th hit spikes the enemy down.
 #                While web-swinging: speed boost (as in USM).
-#   C            Launcher kick on the ground (press Space right after to leap
+#   C [Triangle] Launcher kick on the ground (press Space right after to leap
 #                up and juggle). In the air: dive kick.
-#   V            Web shot. Three shots web a thug up; one shot on a downed
+#   V [L2]       Web shot. Three shots web a thug up; one shot on a downed
 #                thug keeps him down for good.
-#   V + E        Web yank and bash.      V + C   Web dive kick (zip to target).
-#   V + S        Web yank and toss over your shoulder.
-#   F (ground)   Grab and throw a nearby thug (thrown thugs bowl over others).
-#   Left Shift   Dodge. Dodge just before a hit (spider-sense warning) for a
+#   V + E        Web yank and bash.      V + C   Web yank and kick (launches him).
+#   V + F        Web dive kick (zip to target).  V + S   Web yank and toss.
+#   F [Circle]   Grab and throw a nearby thug (thrown thugs bowl over others).
+#   Shift [R1]   Dodge. Dodge just before a hit (spider-sense warning) for a
 #                slow-motion perfect dodge and bonus counter damage.
 
 const PresentationFacingScript = preload("res://scripts/presentation/presentation_facing.gd")
@@ -33,6 +34,7 @@ const AIR_STRING: Array[Dictionary] = [
 ]
 const LAUNCHER := {"name": "launcher", "damage": 14.0, "startup": 0.12, "active": 0.08, "recovery": 0.30, "knockback": 1.0, "launch": 13.0, "heavy": true}
 const YANK_BASH := {"name": "yank_bash", "damage": 24.0, "startup": 0.06, "active": 0.06, "recovery": 0.30, "knockback": 13.0, "knockdown": true, "heavy": true}
+const YANK_KICK := {"name": "launcher", "damage": 20.0, "startup": 0.08, "active": 0.08, "recovery": 0.30, "knockback": 3.0, "launch": 12.0, "heavy": true}
 const DIVE_KICK := {"name": "dive_kick", "damage": 18.0, "knockback": 12.0, "knockdown": true, "heavy": true}
 const WEB_DIVE_KICK := {"name": "web_dive", "damage": 22.0, "knockback": 16.0, "knockdown": true, "heavy": true}
 
@@ -97,6 +99,8 @@ var health_back: ColorRect
 var combo_label: Label
 var status_label: Label
 var combo_pop := 0.0
+var objective_arrow: Polygon2D
+var objective_label: Label
 
 func setup(owner_world, comic_fx, combat_tuning, crime_spawner) -> void:
 	world = owner_world
@@ -111,6 +115,9 @@ func setup(owner_world, comic_fx, combat_tuning, crime_spawner) -> void:
 
 func physics_update(delta: float) -> void:
 	_tick_timers(delta)
+	# L2+R2 is web zip on a controller, so it must not also fire a web shot.
+	if web_held and Input.is_action_pressed("web_swing"):
+		web_combo_used = true
 	nearest_threat_time = INF
 	if world.web_active:
 		_cancel_actions()
@@ -165,7 +172,7 @@ func _read_inputs(delta: float) -> void:
 	if Input.is_action_just_pressed("combat_kick"):
 		if web_modifier:
 			web_combo_used = true
-			_start_web_dive()
+			_start_yank("kick")
 		else:
 			buffered_action = "kick"
 			buffer_timer = tuning.input_buffer_time
@@ -179,12 +186,15 @@ func _read_inputs(delta: float) -> void:
 
 	if Input.is_action_just_pressed("combat_dodge") and dodge_cooldown <= 0.0 and control_mode in ["", "attack"]:
 		_start_dodge()
-	if Input.is_action_just_pressed("wall_traverse") and player.is_on_floor() and control_mode == "":
+	if web_modifier and Input.is_action_just_pressed("wall_traverse"):
+		web_combo_used = true
+		_start_web_dive()
+	elif Input.is_action_just_pressed("wall_traverse") and player.is_on_floor() and control_mode == "":
 		var target = _find_target(tuning.grab_range, -1.0)
 		if target != null and not target.is_airborne_victim():
 			_start_grab(target)
 	if (
-		Input.is_action_just_pressed("ui_accept")
+		Input.is_action_just_pressed("jump")
 		and launcher_follow_timer > 0.0
 		and is_instance_valid(launcher_target)
 		and control_mode in ["", "attack"]
@@ -510,6 +520,8 @@ func _update_pending_yank(delta: float) -> void:
 		return
 	if pending_yank == "bash":
 		_start_attack(YANK_BASH, tuning.melee_target_range, pending_target)
+	elif pending_yank == "kick":
+		_start_attack(YANK_KICK, tuning.melee_target_range, pending_target)
 	else:
 		var behind: Vector3 = -_facing_toward(pending_target)
 		pending_target.throw_with(behind * tuning.throw_speed * 0.8 + Vector3(0.0, 9.0, 0.0), 20.0)
@@ -735,32 +747,68 @@ func _create_hud() -> void:
 	hud_layer = CanvasLayer.new()
 	hud_layer.layer = 5
 	add_child(hud_layer)
+	# Top-left, like USM: Spidey head icon with the health bar beside it.
 	hud_root = Control.new()
 	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.position = Vector2(16.0, 12.0)
 	hud_layer.add_child(hud_root)
-	var name_label := Label.new()
-	name_label.text = "SPIDER-MAN"
-	name_label.position = Vector2(0.0, -30.0)
-	_style_label(name_label, 20, Color(1.0, 0.95, 0.85))
-	hud_root.add_child(name_label)
+	var head := Panel.new()
+	var head_style := StyleBoxFlat.new()
+	head_style.bg_color = Color(0.82, 0.08, 0.12)
+	head_style.set_corner_radius_all(22)
+	head_style.set_border_width_all(3)
+	head_style.border_color = Color(0.03, 0.02, 0.08)
+	head.add_theme_stylebox_override("panel", head_style)
+	head.size = Vector2(44.0, 44.0)
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(head)
+	for side in [-1.0, 1.0]:
+		var eye := Polygon2D.new()
+		eye.color = Color(0.97, 0.97, 1.0)
+		eye.polygon = PackedVector2Array([
+			Vector2(0.0, 0.0), Vector2(9.0 * side, -3.0), Vector2(11.0 * side, 6.0), Vector2(2.0 * side, 8.0)
+		])
+		eye.position = Vector2(22.0 + 3.0 * side, 18.0)
+		head.add_child(eye)
 	health_back = ColorRect.new()
 	health_back.color = Color(0.04, 0.03, 0.10)
-	health_back.size = Vector2(268.0, 24.0)
+	health_back.position = Vector2(50.0, 12.0)
+	health_back.size = Vector2(232.0, 20.0)
 	health_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(health_back)
 	health_fill = ColorRect.new()
-	health_fill.color = Color(0.86, 0.10, 0.14)
-	health_fill.position = Vector2(4.0, 4.0)
-	health_fill.size = Vector2(260.0, 16.0)
+	health_fill.color = Color(0.25, 0.85, 0.3)
+	health_fill.position = Vector2(54.0, 16.0)
+	health_fill.size = Vector2(224.0, 12.0)
 	health_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(health_fill)
+
 	combo_label = Label.new()
-	_style_label(combo_label, 44, Color(1.0, 0.86, 0.15))
+	_style_label(combo_label, 40, Color(1.0, 0.86, 0.15))
 	combo_label.visible = false
 	hud_layer.add_child(combo_label)
 	status_label = Label.new()
 	_style_label(status_label, 20, Color(1.0, 0.45, 0.35))
 	hud_layer.add_child(status_label)
+
+	# Objective arrow (top centre) pointing at the nearest street crime.
+	objective_arrow = Polygon2D.new()
+	objective_arrow.polygon = PackedVector2Array([
+		Vector2(0.0, -22.0), Vector2(16.0, 6.0), Vector2(6.0, 4.0), Vector2(6.0, 18.0),
+		Vector2(-6.0, 18.0), Vector2(-6.0, 4.0), Vector2(-16.0, 6.0)
+	])
+	objective_arrow.color = Color(1.0, 0.28, 0.18)
+	var arrow_outline := Line2D.new()
+	arrow_outline.points = objective_arrow.polygon
+	arrow_outline.add_point(objective_arrow.polygon[0])
+	arrow_outline.width = 3.0
+	arrow_outline.default_color = Color(0.03, 0.02, 0.08)
+	objective_arrow.add_child(arrow_outline)
+	objective_arrow.visible = false
+	hud_layer.add_child(objective_arrow)
+	objective_label = Label.new()
+	_style_label(objective_label, 18, Color(1.0, 0.95, 0.85))
+	hud_layer.add_child(objective_label)
 
 func _style_label(label: Label, size: int, color: Color) -> void:
 	label.add_theme_font_size_override("font_size", size)
@@ -773,21 +821,40 @@ func _update_hud() -> void:
 	if hud_root == null:
 		return
 	var view: Vector2 = get_viewport().get_visible_rect().size
-	hud_root.position = Vector2(18.0, view.y - 42.0)
-	health_fill.size.x = 260.0 * clampf(health / tuning.player_max_health, 0.0, 1.0)
-	combo_pop = maxf(combo_pop - get_process_delta_time() * 4.0, 0.0)
+	var ratio: float = clampf(health / tuning.player_max_health, 0.0, 1.0)
+	health_fill.size.x = 224.0 * ratio
+	health_fill.color = Color(0.25, 0.85, 0.3) if ratio > 0.35 else Color(0.9, 0.2, 0.15)
+	var frame_delta: float = get_process_delta_time()
+	combo_pop = maxf(combo_pop - frame_delta * 4.0, 0.0)
 	combo_label.visible = combo_count >= 2
 	if combo_label.visible:
 		combo_label.text = "%d HITS!" % combo_count
-		combo_label.position = Vector2(view.x - 290.0, view.y * 0.28)
-		combo_label.pivot_offset = Vector2(110.0, 30.0)
+		combo_label.position = Vector2(view.x - 270.0, view.y * 0.3)
+		combo_label.pivot_offset = Vector2(100.0, 26.0)
 		combo_label.scale = Vector2.ONE * (1.0 + combo_pop * 0.35)
+
+
 	var enemies: int = spawner.get_active_enemy_count() if spawner != null else 0
-	var distance: float = spawner.nearest_group_distance(player.global_position) if spawner != null else INF
-	if enemies > 0 and distance < 40.0:
-		status_label.text = "THUGS: %d" % enemies
-	elif enemies > 0:
-		status_label.text = "CRIME IN PROGRESS  -  follow the red !  (%dm)" % int(distance)
-	else:
-		status_label.text = ""
+	var target: Vector3 = spawner.nearest_group_center(player.global_position) if spawner != null else Vector3.INF
+	var has_target: bool = enemies > 0 and target != Vector3.INF
+	var distance: float = Vector2(target.x - player.global_position.x, target.z - player.global_position.z).length() if has_target else INF
+	status_label.text = "THUGS: %d" % enemies if has_target and distance < 40.0 else ""
 	status_label.position = Vector2(view.x - 30.0 - status_label.size.x, 16.0)
+	objective_arrow.visible = has_target and distance >= 40.0
+	objective_label.visible = objective_arrow.visible
+	if objective_arrow.visible:
+		var yaw: float = world.camera_yaw
+		var forward := Vector3(-sin(yaw), 0.0, -cos(yaw))
+		var right := Vector3(cos(yaw), 0.0, -sin(yaw))
+		var to_target: Vector3 = target - player.global_position
+		objective_arrow.rotation = atan2(to_target.dot(right), to_target.dot(forward))
+		objective_arrow.position = Vector2(view.x * 0.5, 40.0)
+		objective_label.text = "CRIME  %dm" % int(distance)
+		objective_label.position = Vector2(view.x * 0.5 - objective_label.size.x * 0.5, 64.0)
+
+func has_enemies_near(radius: float) -> bool:
+	for enemy in get_tree().get_nodes_in_group("combat_enemies"):
+		if is_instance_valid(enemy) and enemy.is_targetable() and not enemy.is_downed():
+			if enemy.global_position.distance_to(player.global_position) <= radius:
+				return true
+	return false

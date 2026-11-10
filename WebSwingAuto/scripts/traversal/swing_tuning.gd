@@ -107,3 +107,35 @@ extends Resource
 @export var rope_auto_shorten_speed: float = 16.0
 # Score bonus that keeps the current web target from flickering away.
 @export var web_target_stickiness: float = 0.12
+
+@export_group("USM Web Zip")
+# L2+R2 (or double-click): forward burst toward where the camera faces.
+@export var web_zip_cooldown: float = 0.35
+@export var web_zip_burst_speed: float = 30.0
+
+@export_group("Controller Camera")
+@export var camera_stick_yaw_speed: float = 2.6
+@export var camera_stick_pitch_speed: float = 1.4
+# How far the right stick can tilt the camera up/down from the USM angle.
+@export var camera_stick_pitch_limit: float = 0.3
+# How quickly the camera drifts back behind Spidey after you let go of the stick.
+@export var camera_recenter_speed: float = 1.2
+
+@export_group("USM Camera")
+# From USM footage: the camera sits up high and looks down, about 20 degrees
+# while swinging and about 30 in street fights, so you read the street and the crowd.
+@export var camera_ground_pitch: float = 0.16
+@export var camera_swing_pitch: float = 0.26
+@export var camera_combat_pitch: float = 0.40
+@export var camera_combat_distance: float = 9.0
+@export var camera_swing_distance: float = 8.5
+@export var camera_swing_yaw_smoothing: float = 3.0
+@export var camera_pitch_smoothing: float = 2.5
+@export var camera_combat_radius: float = 16.0
+# Wall crawl: pull in close, look down the wall from above and off to one
+# side, so the wall reads in perspective instead of as a flat backdrop.
+@export var camera_wall_distance: float = 5.5
+@export var camera_wall_pitch: float = 0.48
+@export var camera_wall_side_angle: float = 0.4
+@export var camera_wall_look_ahead_scale: float = 0.3
+@export var camera_wall_position_smoothing: float = 12.0

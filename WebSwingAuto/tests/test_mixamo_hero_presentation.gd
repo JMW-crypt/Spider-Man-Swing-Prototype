@@ -140,6 +140,11 @@ func _run_tests() -> void:
 		)
 	for animation_name in animation_library.get_animation_list():
 		var animation: Animation = animation_library.get_animation(animation_name)
+		if String(animation_name).begins_with("sh_"):
+			if not _superhero_clip_is_in_place(animation):
+				_fail("Superhero clip %s still drifts horizontally" % animation_name)
+				return
+			continue
 		print(
 			"Retargeted animation %s length=%.3f tracks=%d"
 			% [animation_name, animation.length, animation.get_track_count()]
@@ -374,3 +379,20 @@ func _run_tests() -> void:
 func _fail(test_name: String) -> void:
 	push_error("Mixamo hero presentation test failed: " + test_name)
 	quit(1)
+
+func _superhero_clip_is_in_place(animation: Animation) -> bool:
+	for track_index in range(animation.get_track_count()):
+		var track_path: NodePath = animation.track_get_path(track_index)
+		if (
+			animation.track_get_type(track_index) != Animation.TYPE_POSITION_3D
+			or track_path.get_subname_count() == 0
+			or track_path.get_subname(0) != "mixamorig_Hips"
+			or animation.track_get_key_count(track_index) == 0
+		):
+			continue
+		var first: Vector3 = animation.track_get_key_value(track_index, 0)
+		for key in range(animation.track_get_key_count(track_index)):
+			var value: Vector3 = animation.track_get_key_value(track_index, key)
+			if absf(value.x - first.x) > 0.001 or absf(value.z - first.z) > 0.001:
+				return false
+	return true

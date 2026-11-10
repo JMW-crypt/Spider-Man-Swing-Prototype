@@ -18,6 +18,36 @@ const ANIMATION_SOURCES := {
 	"swing_release": "jumping up.fbx"
 }
 const DOUBLE_JUMP_FLIP_STATE := "double_jump_flip"
+# Optional Mixamo "Superhero" pack. Any clip that is missing is simply skipped
+# and the older clip (or the procedural pose layer) is used instead.
+const SUPERHERO_ANIMATION_PATH := "res://local_reference/Animations/Superhero/"
+const SUPERHERO_SOURCES := {
+	"sh_swing": ["Swinging.fbx", true],
+	"sh_swing_start": ["Start Swinging.fbx", false],
+	"sh_swing_land": ["Swing To Land.fbx", false],
+	"sh_swing_into_wall": ["Swing Into Wall.fbx", false],
+	"sh_wall_run": ["Wall Run.fbx", true],
+	"sh_low_crawl": ["Low Crawl.fbx", true],
+	"sh_jump": ["Jumping.fbx", false],
+	"sh_jump_over": ["Jump Over.fbx", false],
+	"sh_stylish_flip": ["Stylish Flip.fbx", false],
+	"sh_drop_kick": ["Drop Kick.fbx", false],
+	"sh_flip_kick": ["Flip Kick.fbx", false],
+	"sh_knee_combo": ["Flying Knee Punch Combo.fbx", false],
+	"sh_getting_thrown": ["Getting Thrown.fbx", false],
+}
+# Combat move (from CombatController.pose_action) -> Superhero clip.
+const COMBAT_ACTION_CLIPS := {
+	"finisher": "sh_knee_combo",
+	"air_spike": "sh_knee_combo",
+	"launcher": "sh_flip_kick",
+	"air_kick": "sh_flip_kick",
+	"dive_kick": "sh_drop_kick",
+	"dodge": "sh_stylish_flip",
+	"leap": "sh_jump_over",
+	"hurt": "sh_getting_thrown",
+}
+const ACTION_STATE := "action"
 const TRAVERSAL_STATES := [
 	"idle",
 	"run",
@@ -67,6 +97,10 @@ var comic_original_materials: Dictionary = {}
 var comic_outline_instances: Array[MeshInstance3D] = []
 var comic_outline_material: ShaderMaterial
 var pose_modifier
+var superhero_clips: Dictionary = {}
+var previous_wall_active := false
+var airborne_from_swing := false
+var last_combat_action := ""
 var pose_state: Dictionary = {}
 var pose_spine := Quaternion.IDENTITY
 var pose_spine_weight := 0.0
@@ -155,7 +189,14 @@ func update_pose_layer(delta: float, inputs: Dictionary) -> void:
 	var spine_target := Quaternion.IDENTITY
 	var spine_weight := 0.0
 
-	if inputs.get("web_active", false):
+	if inputs.get("web_active", false) and superhero_clips.has("sh_swing"):
+		# The Swinging clip handles the body; only point the web arm at the anchor.
+		var clip_anchor: Vector3 = inputs.get("web_anchor", Vector3.ZERO)
+		var clip_to_anchor: Vector3 = (clip_anchor - _bone_world_position("mixamorig_RightArm")).normalized()
+		targets["right_arm"] = [clip_to_anchor, clip_to_anchor, 0.85]
+	elif action != "" and superhero_clips.has(COMBAT_ACTION_CLIPS.get(action, "")):
+		pass  # A Superhero clip is animating this move.
+	elif inputs.get("web_active", false):
 		var anchor: Vector3 = inputs.get("web_anchor", Vector3.ZERO)
 		var to_anchor: Vector3 = (anchor - _bone_world_position("mixamorig_RightArm")).normalized()
 		targets["right_arm"] = [to_anchor, to_anchor, 0.95]
@@ -397,7 +438,91 @@ func _build_retargeted_animation_library() -> bool:
 		)
 		return false
 	_load_double_jump_flip_animation(animation_library)
+	_load_superhero_animations(animation_library)
 	return true
+
+func _load_superhero_animations(animation_library: AnimationLibrary) -> void:
+	for clip_name in SUPERHERO_SOURCES:
+		var entry: Array = SUPERHERO_SOURCES[clip_name]
+		var source_path: String = SUPERHERO_ANIMATION_PATH + String(entry[0])
+		if not ResourceLoader.exists(source_path):
+			continue
+		var source_scene := ResourceLoader.load(source_path) as PackedScene
+		if source_scene == null:
+			push_warning("Could not import Superhero clip: " + source_path)
+			continue
+		var source_root := source_scene.instantiate()
+		var source_player := source_root.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if source_player == null or source_player.get_animation_list().is_empty():
+			source_root.free()
+			push_warning("Superhero clip has no animation: " + source_path)
+			continue
+		var source_name: StringName = &"mixamo_com"
+		if not source_player.has_animation(source_name):
+			source_name = source_player.get_animation_list()[0]
+		var animation := source_player.get_animation(source_name).duplicate(true) as Animation
+		source_root.free()
+		if animation == null or not _animation_tracks_match_skeleton(animation, source_path, false):
+			continue
+		_flatten_root_motion(animation)
+		animation.loop_mode = Animation.LOOP_LINEAR if bool(entry[1]) else Animation.LOOP_NONE
+		if animation_library.add_animation(clip_name, animation) == OK:
+			superhero_clips[clip_name] = true
+
+# Keeps the hips' height (a low crawl stays low, a kick still dips) but removes
+# the forward/sideways drift, because the game moves the body, not the clip.
+static func _flatten_root_motion(animation: Animation) -> void:
+	for track_index in range(animation.get_track_count() - 1, -1, -1):
+		var track_path: NodePath = animation.track_get_path(track_index)
+		var is_root_node_track: bool = (
+			track_path.get_name_count() <= 1
+			and track_path.get_subname_count() == 1
+			and track_path.get_subname(0) in ["position", "rotation", "scale"]
+		)
+		if is_root_node_track:
+			animation.remove_track(track_index)
+			continue
+		if (
+			animation.track_get_type(track_index) == Animation.TYPE_POSITION_3D
+			and track_path.get_subname_count() > 0
+			and track_path.get_subname(0) in [MIXAMO_HIPS_BONE, "mixamorig_Root"]
+		):
+			var key_count: int = animation.track_get_key_count(track_index)
+			if key_count == 0:
+				continue
+			var first: Vector3 = animation.track_get_key_value(track_index, 0)
+			for key in range(key_count):
+				var value: Vector3 = animation.track_get_key_value(track_index, key)
+				animation.track_set_key_value(track_index, key, Vector3(first.x, value.y, first.z))
+
+func has_clip(clip_name: String) -> bool:
+	return superhero_clips.has(clip_name)
+
+func _clip_or(clip_name: String, fallback: String) -> String:
+	return "mixamo/" + clip_name if superhero_clips.has(clip_name) else fallback
+
+# A state whose looping base clip can be interrupted by a one-shot entry clip
+# (Start Swinging before Swinging, Swing Into Wall before wall traversal).
+func _with_entry_clip(base: AnimationRootNode, entry_clip: String) -> AnimationRootNode:
+	if not superhero_clips.has(entry_clip):
+		return base
+	var tree := AnimationNodeBlendTree.new()
+	tree.add_node("base", base, Vector2(0.0, 0.0))
+	tree.add_node("shot", _animation_node("mixamo/" + entry_clip), Vector2(0.0, 200.0))
+	var one_shot := AnimationNodeOneShot.new()
+	one_shot.fadein_time = 0.08
+	one_shot.fadeout_time = 0.25
+	tree.add_node("entry", one_shot, Vector2(250.0, 0.0))
+	tree.connect_node("entry", 0, "base")
+	tree.connect_node("entry", 1, "shot")
+	tree.connect_node("output", 0, "entry")
+	return tree
+
+func _fire_entry(state_name: String) -> void:
+	animation_tree.set(
+		"parameters/%s/entry/request" % state_name,
+		AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE
+	)
 
 func _load_double_jump_flip_animation(animation_library: AnimationLibrary) -> void:
 	var source_scene := ResourceLoader.load(
@@ -564,7 +689,7 @@ func _create_animation_tree() -> void:
 	)
 	state_machine.add_node(
 		"jump",
-		_animation_node("mixamo/jump"),
+		_animation_node(_clip_or("sh_jump", "mixamo/jump")),
 		Vector2(2.0, -1.0)
 	)
 	state_machine.add_node(
@@ -572,11 +697,21 @@ func _create_animation_tree() -> void:
 		_animation_node("mixamo/fall"),
 		Vector2(2.0, 0.0)
 	)
-	state_machine.add_node(
-		"landing",
-		_animation_node("mixamo/landing"),
-		Vector2(2.0, 1.0)
-	)
+	var landing_node: AnimationRootNode = _animation_node("mixamo/landing")
+	if superhero_clips.has("sh_swing_land"):
+		var landing_tree := AnimationNodeBlendTree.new()
+		landing_tree.add_node("hard", _animation_node("mixamo/landing"), Vector2(0.0, 0.0))
+		landing_tree.add_node("swing", _animation_node("mixamo/sh_swing_land"), Vector2(0.0, 200.0))
+		var kind := AnimationNodeTransition.new()
+		kind.input_count = 2
+		kind.set_input_name(0, "hard")
+		kind.set_input_name(1, "swing")
+		landing_tree.add_node("kind", kind, Vector2(250.0, 0.0))
+		landing_tree.connect_node("kind", 0, "hard")
+		landing_tree.connect_node("kind", 1, "swing")
+		landing_tree.connect_node("output", 0, "kind")
+		landing_node = landing_tree
+	state_machine.add_node("landing", landing_node, Vector2(2.0, 1.0))
 	var wall_crawl := AnimationNodeBlendSpace1D.new()
 	wall_crawl.min_space = -1.0
 	wall_crawl.max_space = 1.0
@@ -592,22 +727,55 @@ func _create_animation_tree() -> void:
 		-1,
 		"crawl_right"
 	)
-	state_machine.add_node("wall_crawl", wall_crawl, Vector2(0.0, 1.0))
+	var crawl_base: AnimationRootNode = wall_crawl
+	if superhero_clips.has("sh_low_crawl"):
+		# Low Crawl, played at the speed Spidey actually crawls.
+		crawl_base = _scaled_animation_node("mixamo/sh_low_crawl")
+	state_machine.add_node(
+		"wall_crawl",
+		_with_entry_clip(crawl_base, "sh_swing_into_wall"),
+		Vector2(0.0, 1.0)
+	)
 	state_machine.add_node(
 		"wall_run",
-		_animation_node("mixamo/run"),
+		_with_entry_clip(
+			_animation_node(_clip_or("sh_wall_run", "mixamo/run")),
+			"sh_swing_into_wall"
+		),
 		Vector2(-1.0, 1.0)
 	)
 	state_machine.add_node(
 		"swing",
-		_animation_node("mixamo/fall"),
+		_with_entry_clip(
+			_animation_node(_clip_or("sh_swing", "mixamo/fall")),
+			"sh_swing_start"
+		),
 		Vector2(-2.0, 0.0)
 	)
 	state_machine.add_node(
 		"swing_release",
-		_animation_node("mixamo/swing_release"),
+		_animation_node(_clip_or("sh_jump_over", "mixamo/swing_release")),
 		Vector2(-2.0, 1.0)
 	)
+	var action_clips: Array[String] = []
+	for action_clip in COMBAT_ACTION_CLIPS.values():
+		if superhero_clips.has(action_clip) and not action_clips.has(action_clip):
+			action_clips.append(action_clip)
+	if not action_clips.is_empty():
+		var action_tree := AnimationNodeBlendTree.new()
+		var clip_select := AnimationNodeTransition.new()
+		clip_select.input_count = action_clips.size()
+		for i in range(action_clips.size()):
+			clip_select.set_input_name(i, action_clips[i])
+			action_tree.add_node(action_clips[i], _animation_node("mixamo/" + action_clips[i]), Vector2(0.0, 150.0 * i))
+		action_tree.add_node("clip", clip_select, Vector2(250.0, 0.0))
+		for i in range(action_clips.size()):
+			action_tree.connect_node("clip", i, action_clips[i])
+		var speed := AnimationNodeTimeScale.new()
+		action_tree.add_node("speed", speed, Vector2(450.0, 0.0))
+		action_tree.connect_node("speed", 0, "clip")
+		action_tree.connect_node("output", 0, "speed")
+		state_machine.add_node(ACTION_STATE, action_tree, Vector2(3.0, 1.0))
 	if flip_animation_available:
 		state_machine.add_node(
 			DOUBLE_JUMP_FLIP_STATE,
@@ -623,6 +791,8 @@ func _create_animation_tree() -> void:
 	var traversal_states = TRAVERSAL_STATES.duplicate()
 	if flip_animation_available:
 		traversal_states.append(DOUBLE_JUMP_FLIP_STATE)
+	if state_machine.has_node(ACTION_STATE):
+		traversal_states.append(ACTION_STATE)
 	for from_state in traversal_states:
 		for to_state in traversal_states:
 			if from_state != to_state:
@@ -671,12 +841,29 @@ func update_presentation(
 	web_attached: bool,
 	jump_event: String,
 	wall_input: Vector2,
-	wall_tangent_velocity: Vector3 = Vector3.ZERO
+	wall_tangent_velocity: Vector3 = Vector3.ZERO,
+	combat_action: String = "",
+	combat_action_duration: float = 0.0
 ) -> void:
 	if animation_tree == null or state_playback == null:
 		return
 
 	var wall_traversal_active: bool = wall_mode in ["wall_run", "wall_crawl"]
+	if superhero_clips.has("sh_low_crawl"):
+		animation_tree.set(
+			"parameters/wall_crawl/time_scale/scale"
+			if not superhero_clips.has("sh_swing_into_wall")
+			else "parameters/wall_crawl/base/time_scale/scale",
+			clampf(wall_tangent_velocity.length() / 6.0, 0.0, 1.6)
+		)
+	if web_attached and not previous_web_attached:
+		_fire_entry("swing")
+	if wall_traversal_active and not previous_wall_active and previous_web_attached:
+		_fire_entry(wall_mode)
+	if previous_web_attached and not web_attached:
+		airborne_from_swing = true
+	if jump_event in ["jump", "double_jump", "wall_jump"] or wall_traversal_active:
+		airborne_from_swing = false
 	var horizontal_speed := Vector2(velocity.x, velocity.z).length()
 	animation_tree.set(RUN_BLEND_PATH, clampf(horizontal_speed / 18.0, 0.0, 1.0))
 	animation_tree.set(WALL_CRAWL_BLEND_PATH, clampf(wall_input.x, -1.0, 1.0))
@@ -720,6 +907,11 @@ func update_presentation(
 			target_state = "fall"
 	elif previous_airborne:
 		target_state = "landing"
+		animation_tree.set(
+			"parameters/landing/kind/transition_request",
+			"swing" if airborne_from_swing else "hard"
+		)
+		airborne_from_swing = false
 	elif current_state == "landing" and (
 		state_playback.get_current_play_position()
 		< state_playback.get_current_length()
@@ -735,6 +927,29 @@ func update_presentation(
 		< state_playback.get_current_length()
 	) and not web_attached and not wall_traversal_active:
 		target_state = "swing_release"
+	# Combat moves with a matching Superhero clip take over the body while they last.
+	var action_clip: String = COMBAT_ACTION_CLIPS.get(combat_action, "")
+	if (
+		action_clip != ""
+		and superhero_clips.has(action_clip)
+		and not web_attached
+		and not wall_traversal_active
+		and state_machine_has_action()
+	):
+		if combat_action != last_combat_action:
+			animation_tree.set("parameters/action/clip/transition_request", action_clip)
+			var clip_length: float = character_animation_player.get_animation(
+				"mixamo/" + action_clip
+			).length
+			var speed_scale: float = 1.0
+			if combat_action_duration > 0.05:
+				speed_scale = clampf(clip_length / combat_action_duration, 0.8, 3.0)
+			animation_tree.set("parameters/action/speed/scale", speed_scale)
+			if current_state == ACTION_STATE:
+				state_playback.start(ACTION_STATE)
+		target_state = ACTION_STATE
+	last_combat_action = combat_action
+
 	if target_state != current_state:
 		state_playback.travel(target_state)
 
@@ -747,6 +962,11 @@ func update_presentation(
 	)
 	previous_airborne = not on_floor and not web_attached and not wall_traversal_active
 	previous_web_attached = web_attached
+	previous_wall_active = wall_traversal_active
+
+func state_machine_has_action() -> bool:
+	var root := animation_tree.tree_root as AnimationNodeStateMachine
+	return root != null and root.has_node(ACTION_STATE)
 
 func _update_visual_lean(
 	delta: float,
@@ -798,6 +1018,9 @@ func get_flip_normalized_time() -> float:
 func reset_presentation() -> void:
 	previous_airborne = false
 	previous_web_attached = false
+	previous_wall_active = false
+	airborne_from_swing = false
+	last_combat_action = ""
 	visual_lean = Vector3.ZERO
 	if character_root != null:
 		character_root.rotation = Vector3.ZERO

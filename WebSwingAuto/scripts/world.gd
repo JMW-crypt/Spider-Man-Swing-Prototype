@@ -24,6 +24,7 @@ const CombatControllerScript = preload("res://scripts/combat/combat_controller.g
 const CombatTuningScript = preload("res://scripts/combat/combat_tuning.gd")
 const CrimeSpawnerScript = preload("res://scripts/combat/crime_spawner.gd")
 const SPEED_LINES_SHADER = preload("res://shaders/speed_lines.gdshader")
+const PauseMenuScript = preload("res://scripts/presentation/pause_menu.gd")
 const ComicVisualTuningScript = preload(
 	"res://scripts/presentation/comic_visual_tuning.gd"
 )
@@ -76,6 +77,15 @@ var help_expanded := false
 var sticky_web_anchor := Vector3.ZERO
 var sticky_web_body: Object = null
 var jump_hold_timer := 0.0
+# Controller support (PS2 Ultimate Spider-Man layout).
+var using_gamepad := false
+var camera_pitch_offset := 0.0
+var camera_wall_side_sign := 1.0
+var web_zip_cooldown := 0.0
+var swing_hold_retry := 0.0
+var swing_jump_consumed := false
+var camera_auto_pitch := 0.16
+var camera_current_distance := 6.5
 var web_active := false
 var web_zip_active := false
 var web_rear_shot_active := false
@@ -181,14 +191,26 @@ func _ready():
 	set_comic_visual_mode(true)
 	create_web_line()
 	create_crosshair()
+	var pause_menu = PauseMenuScript.new()
+	pause_menu.name = "PauseMenu"
+	pause_menu.controls_provider = get_controls_text
+	add_child(pause_menu)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _input(event):
+	if event is InputEventJoypadButton or (
+		event is InputEventJoypadMotion and absf(event.axis_value) > 0.4
+	):
+		set_using_gamepad(true)
+	elif event is InputEventMouseButton or event is InputEventKey or (
+		event is InputEventMouseMotion and event.relative.length() > 3.0
+	):
+		set_using_gamepad(false)
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				if event.double_click:
-					webzip(event.position, Input.is_action_pressed("rear_web_target"))
+					usm_web_zip(event.position, Input.is_action_pressed("rear_web_target"))
 				else:
 					attach_web(event.position, Input.is_action_pressed("rear_web_target"))
 			elif not web_zip_active:
@@ -219,6 +241,9 @@ func _input(event):
 		elif event.is_action_pressed("toggle_help"):
 			help_expanded = not help_expanded
 			update_help_text()
+		elif event.is_action_pressed("camera_reset"):
+			camera_orbit_offset = 0.0
+			camera_pitch_offset = 0.0
 
 func _physics_process(delta):
 	if player == null:
@@ -232,6 +257,19 @@ func _physics_process(delta):
 	if Input.is_action_just_pressed("wall_traverse"):
 		wall_run_entry_eligible = false
 	update_web_target_indicator(delta)
+	swing_jump_consumed = false
+	web_zip_cooldown -= delta
+	handle_gamepad_web_input(delta)
+	if (
+		web_active
+		and not web_zip_active
+		and Input.is_action_just_pressed("swing_jump")
+	):
+		# PS2 USM: X while swinging lets go with a hop.
+		release_web()
+		player.velocity.y = maxf(player.velocity.y, 0.0) + swing_tuning.jump_force * 0.55
+		jumps_remaining = 1
+		swing_jump_consumed = true
 	if combat != null:
 		combat.physics_update(delta)
 	if (
@@ -245,7 +283,7 @@ func _physics_process(delta):
 		if (
 			wall_crawl_tuning.enabled
 			and Input.is_action_just_pressed("wall_traverse")
-			and not Input.is_action_pressed("ui_accept")
+			and not Input.is_action_pressed("web_climb")
 			and wall_crawl_controller.reacquisition_cooldown <= 0.0
 		):
 			wall_candidate = find_wall_candidate()
@@ -379,7 +417,7 @@ func update_active_wall_traversal(
 		jumps_remaining
 	)
 	if (
-		Input.is_action_just_pressed("ui_accept")
+		Input.is_action_just_pressed("jump")
 		and space_action == WallCrawlMathScript.SPACE_ACTION_WALL_JUMP
 	):
 		wall_crawl_controller.exit(
@@ -716,9 +754,9 @@ func update_traversal_telemetry(delta: float):
 		},
 		"space_context_action": space_context_action,
 		"space_input": {
-			"pressed": Input.is_action_just_pressed("ui_accept"),
-			"held": Input.is_action_pressed("ui_accept"),
-			"released": Input.is_action_just_released("ui_accept")
+			"pressed": Input.is_action_just_pressed("jump"),
+			"held": Input.is_action_pressed("jump"),
+			"released": Input.is_action_just_released("jump")
 		},
 		"wall_input": {
 			"pressed": Input.is_action_just_pressed("wall_traverse"),
@@ -732,7 +770,7 @@ func update_traversal_telemetry(delta: float):
 			"left": "move_left",
 			"right": "move_right",
 			"wall": "wall_traverse",
-			"jump": "ui_accept"
+			"jump": "jump"
 		},
 		"wall_crawl_enabled": wall_crawl_tuning.enabled,
 		"wall_crawl_input": wall_crawl_controller.active,
@@ -803,7 +841,7 @@ func handle_player_movement(delta: float, allow_jump: bool = true):
 	if web_active:
 		player.velocity.y -= swing_tuning.gravity * delta
 		if (
-			Input.is_action_pressed("ui_accept")
+			Input.is_action_pressed("web_climb")
 			and WallCrawlMathScript.resolve_space_action(
 				true,
 				false,
@@ -842,7 +880,7 @@ func handle_player_movement(delta: float, allow_jump: bool = true):
 		if (
 			jump_hold_timer > 0.0
 			and player.velocity.y > 0.0
-			and Input.is_action_pressed("ui_accept")
+			and Input.is_action_pressed("jump")
 		):
 			gravity_scale = swing_tuning.jump_hold_gravity_scale
 		jump_hold_timer -= delta
@@ -853,11 +891,11 @@ func handle_player_movement(delta: float, allow_jump: bool = true):
 		player.is_on_floor(),
 		jumps_remaining
 	)
-	if combat != null and combat.consumes_jump():
+	if (combat != null and combat.consumes_jump()) or swing_jump_consumed:
 		allow_jump = false
 	if (
 		allow_jump
-		and Input.is_action_just_pressed("ui_accept")
+		and Input.is_action_just_pressed("jump")
 		and (
 			space_action == WallCrawlMathScript.SPACE_ACTION_JUMP
 			or space_action == WallCrawlMathScript.SPACE_ACTION_DOUBLE_JUMP
@@ -878,14 +916,69 @@ func attach_web(screen_position: Vector2, rear_shot: bool = false):
 		return
 	attach_web_target(result, rear_shot)
 
-func webzip(screen_position: Vector2, rear_shot: bool = false):
-	if camera == null or player == null:
+func set_using_gamepad(enabled: bool):
+	if using_gamepad == enabled:
 		return
-	var result := find_web_target(screen_position, rear_shot)
-	if result.is_empty():
+	using_gamepad = enabled
+	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN if enabled else Input.MOUSE_MODE_VISIBLE
+	update_help_text()
+
+# With a controller there is no cursor: webs aim a little above screen centre,
+# where the assisted targeting already favours anchors above and ahead.
+func get_aim_screen_position() -> Vector2:
+	if using_gamepad:
+		var view: Vector2 = get_viewport().get_visible_rect().size
+		return Vector2(view.x * 0.5, view.y * 0.4)
+	return get_viewport().get_mouse_position()
+
+# PS2 layout: hold R2 to swing, L2+R2 to web zip.
+func handle_gamepad_web_input(delta: float):
+	swing_hold_retry -= delta
+	var aim := get_aim_screen_position()
+	var rear := Input.is_action_pressed("rear_web_target")
+	if Input.is_action_just_pressed("web_swing"):
+		if Input.is_action_pressed("combat_web"):
+			usm_web_zip(aim, rear)
+		else:
+			attach_web(aim, rear)
+		swing_hold_retry = 0.15
+	elif Input.is_action_just_pressed("combat_web") and Input.is_action_pressed("web_swing"):
+		usm_web_zip(aim, rear)
+	elif (
+		Input.is_action_pressed("web_swing")
+		and not Input.is_action_pressed("combat_web")
+		and not web_active
+		and not wall_crawl_controller.active
+		and not player.is_on_floor()
+		and swing_hold_retry <= 0.0
+	):
+		# Holding R2 keeps looking for something to swing from, like USM.
+		swing_hold_retry = 0.15
+		attach_web(aim, rear)
+	if Input.is_action_just_released("web_swing") and web_active and not web_zip_active:
+		apply_release_boost()
+		release_web()
+
+# Web zip (L2+R2, or double-click): a quick forward burst in the direction
+# the camera faces. It never pulls you to a building, so it chains freely
+# through open air and never takes over the web you release with R2.
+func usm_web_zip(_screen_position: Vector2 = Vector2.ZERO, _rear_shot: bool = false):
+	if camera == null or player == null or web_zip_cooldown > 0.0:
 		return
-	attach_web_target(result, rear_shot)
-	web_zip_active = true
+	web_zip_cooldown = swing_tuning.web_zip_cooldown
+	if web_active:
+		release_web()
+	var forward := Vector3(-sin(camera_yaw), 0.0, -cos(camera_yaw))
+	var burst_direction: Vector3 = (forward + Vector3.UP * 0.22).normalized()
+	player.velocity = Vector3(
+		player.velocity.x * 0.5,
+		maxf(player.velocity.y, 0.0),
+		player.velocity.z * 0.5
+	) + burst_direction * swing_tuning.web_zip_burst_speed
+	jumps_remaining = maxi(jumps_remaining, 1)
+	if comic_fx != null:
+		var origin := get_web_origin()
+		comic_fx.add_strand(origin, origin + burst_direction * 26.0, 0.3, 0.0, null, 0.06)
 
 func attach_web_target(result: Dictionary, rear_shot: bool):
 	var hit_position: Vector3 = result["position"]
@@ -1311,12 +1404,12 @@ func update_web_target_indicator(delta: float):
 	if not web_active and web_target_check_timer <= 0.0:
 		web_target_check_timer = swing_tuning.web_target_refresh_interval
 		var target := find_web_target(
-			get_viewport().get_mouse_position(),
+			get_aim_screen_position(),
 			Input.is_action_pressed("rear_web_target")
 		)
 		web_target_available = not target.is_empty()
 
-	web_target_indicator.position = get_viewport().get_mouse_position() + Vector2(14.0, -4.0)
+	web_target_indicator.position = get_aim_screen_position() + Vector2(14.0, -4.0)
 	if web_anchor_marker != null and camera != null:
 		var show_marker: bool = (
 			web_target_available
@@ -1363,7 +1456,7 @@ func apply_web_physics(delta: float):
 	# Steering first so the rope constraint below has the final say on
 	# radial velocity this tick.
 	apply_omnidirectional_swing_control(delta)
-	if Input.is_action_pressed("ui_accept"):
+	if Input.is_action_pressed("web_climb"):
 		var previous_rope_length: float = rope_length
 		rope_length = maxf(
 			swing_tuning.min_rope_length,
@@ -1599,7 +1692,9 @@ func update_character_animation(delta: float):
 			web_active,
 			space_context_action,
 			movement_input_snapshot,
-			wall_crawl_controller.tangent_velocity
+			wall_crawl_controller.tangent_velocity,
+			current_combat_action(),
+			combat.pose_duration if combat != null else 0.0
 		)
 		mixamo_hero_presentation.update_pose_layer(delta, build_pose_inputs())
 		return
@@ -1703,6 +1798,11 @@ func update_character_animation(delta: float):
 	)
 	apply_fallback_combat_pose()
 
+func current_combat_action() -> String:
+	if combat == null or web_active or wall_crawl_controller.active:
+		return ""
+	return combat.pose_action if combat.get_pose_progress() >= 0.0 else ""
+
 func build_pose_inputs() -> Dictionary:
 	var inputs := {
 		"forward": PresentationFacingScript.forward_for_yaw(hero_root.rotation.y),
@@ -1746,7 +1846,50 @@ func apply_fallback_combat_pose():
 func update_camera(delta: float):
 	if player == null or camera == null:
 		return
-	camera_pitch = swing_tuning.default_camera_pitch
+	var look := Input.get_vector("camera_left", "camera_right", "camera_up", "camera_down")
+	if absf(look.x) > 0.0:
+		camera_orbit_offset -= look.x * swing_tuning.camera_stick_yaw_speed * delta
+	elif player.velocity.length() > 4.0:
+		# USM: let go of the stick and the camera drifts back behind Spidey.
+		camera_orbit_offset = lerp_angle(
+			camera_orbit_offset,
+			0.0,
+			1.0 - exp(-swing_tuning.camera_recenter_speed * delta)
+		)
+	if absf(look.y) > 0.0:
+		camera_pitch_offset = clampf(
+			camera_pitch_offset + look.y * swing_tuning.camera_stick_pitch_speed * delta,
+			-swing_tuning.camera_stick_pitch_limit,
+			swing_tuning.camera_stick_pitch_limit
+		)
+	else:
+		camera_pitch_offset = lerpf(
+			camera_pitch_offset,
+			0.0,
+			1.0 - exp(-swing_tuning.camera_recenter_speed * delta)
+		)
+	var in_fight: bool = (
+		combat != null
+		and not web_active
+		and combat.has_enemies_near(swing_tuning.camera_combat_radius)
+	)
+	var target_pitch: float = swing_tuning.camera_ground_pitch
+	if wall_crawl_controller.active:
+		target_pitch = swing_tuning.camera_wall_pitch
+	elif in_fight:
+		target_pitch = swing_tuning.camera_combat_pitch
+	elif web_active or not player.is_on_floor():
+		target_pitch = swing_tuning.camera_swing_pitch
+	camera_auto_pitch = lerpf(
+		camera_auto_pitch,
+		target_pitch,
+		1.0 - exp(-swing_tuning.camera_pitch_smoothing * delta)
+	)
+	camera_pitch = clampf(
+		swing_tuning.default_camera_pitch + camera_auto_pitch + camera_pitch_offset,
+		-0.15,
+		0.75
+	)
 	var previous_follow_yaw: float = camera_follow_yaw
 	if wall_crawl_controller.active:
 		camera_follow_yaw = atan2(
@@ -1791,7 +1934,20 @@ func update_camera(delta: float):
 	camera_bank = lerpf(camera_bank, target_bank, bank_blend)
 
 	var target_camera_yaw := camera_follow_yaw + camera_orbit_offset
-	var yaw_blend := 1.0 - exp(-swing_tuning.camera_yaw_follow_smoothing * delta)
+	if wall_crawl_controller.active:
+		# Sit off to the side the player is crawling toward (3/4 view of the wall).
+		var wall_side := Vector3(cos(camera_follow_yaw), 0.0, -sin(camera_follow_yaw))
+		var side_speed: float = wall_crawl_controller.tangent_velocity.dot(wall_side)
+		if absf(side_speed) > 1.0:
+			camera_wall_side_sign = -signf(side_speed)
+		target_camera_yaw += swing_tuning.camera_wall_side_angle * camera_wall_side_sign
+	# USM's swing camera trails gently behind instead of snapping to every arc.
+	var yaw_smoothing: float = (
+		swing_tuning.camera_swing_yaw_smoothing
+		if web_active
+		else swing_tuning.camera_yaw_follow_smoothing
+	)
+	var yaw_blend := 1.0 - exp(-yaw_smoothing * delta)
 	camera_yaw = lerp_angle(camera_yaw, target_camera_yaw, yaw_blend)
 
 	var speed_ratio: float = clampf(
@@ -1806,22 +1962,22 @@ func update_camera(delta: float):
 	var fov_blend: float = 1.0 - exp(-swing_tuning.camera_fov_smoothing * delta)
 	camera.fov = lerpf(camera.fov, target_fov, fov_blend)
 
+	# USM framing: close behind and a little above, Spidey large in frame.
 	var camera_height_offset: float = swing_tuning.default_camera_height
-	var camera_distance: float = swing_tuning.default_camera_distance
+	var target_distance: float = swing_tuning.default_camera_distance
+	if wall_crawl_controller.active:
+		target_distance = swing_tuning.camera_wall_distance
+	elif in_fight:
+		target_distance = swing_tuning.camera_combat_distance
+	elif web_active or not player.is_on_floor():
+		target_distance = swing_tuning.camera_swing_distance
+	camera_current_distance = lerpf(
+		camera_current_distance,
+		target_distance,
+		1.0 - exp(-2.5 * delta)
+	)
+	var camera_distance: float = camera_current_distance
 	var camera_look_height: float = swing_tuning.camera_look_height
-	if comic_visual_mode_enabled:
-		if (
-			not web_active
-			and not wall_crawl_controller.active
-			and player.is_on_floor()
-		):
-			camera_height_offset -= 0.35
-			camera_distance -= 1.0
-			camera_look_height += 0.12
-		elif web_active or wall_crawl_controller.active:
-			camera_distance += 0.75
-			if wall_crawl_controller.mode == WallCrawlControllerScript.Mode.WALL_CRAWL:
-				camera_distance += 0.4
 	var horizontal_distance: float = cos(camera_pitch) * camera_distance
 	var camera_offset: Vector3 = Vector3(
 		sin(camera_yaw) * horizontal_distance,
@@ -1834,6 +1990,8 @@ func update_camera(delta: float):
 		else player.velocity
 	)
 	var look_ahead: Vector3 = look_ahead_velocity * swing_tuning.camera_look_ahead_time
+	if wall_crawl_controller.active:
+		look_ahead *= swing_tuning.camera_wall_look_ahead_scale
 	if look_ahead.length() > swing_tuning.camera_look_ahead_max_distance:
 		look_ahead = look_ahead.normalized() * swing_tuning.camera_look_ahead_max_distance
 	var look_target: Vector3 = (
@@ -1841,12 +1999,20 @@ func update_camera(delta: float):
 		+ Vector3(0.0, camera_look_height, 0.0)
 		+ look_ahead
 	)
+	if wall_crawl_controller.active:
+		# Aim slightly off the wall so the camera ray never starts inside it.
+		look_target += wall_crawl_controller.wall_normal * 0.8
 	var desired_position: Vector3 = resolve_camera_position(look_target, player.global_position + camera_offset)
 	if not camera_position_initialized:
 		camera.global_position = desired_position
 		camera_position_initialized = true
 	else:
-		var smoothing_weight: float = 1.0 - exp(-swing_tuning.camera_position_smoothing * delta)
+		var position_smoothing: float = (
+			swing_tuning.camera_wall_position_smoothing
+			if wall_crawl_controller.active
+			else swing_tuning.camera_position_smoothing
+		)
+		var smoothing_weight: float = 1.0 - exp(-position_smoothing * delta)
 		var smoothed_position: Vector3 = camera.global_position.lerp(desired_position, smoothing_weight)
 		camera.global_position = resolve_camera_position(look_target, smoothed_position)
 	camera.look_at(look_target, Vector3.UP)
@@ -2320,7 +2486,7 @@ func create_crosshair():
 	canvas.add_child(speed_lines_rect)
 	var help := Label.new()
 	help_label = help
-	help.position = Vector2(14.0, 12.0)
+	help.position = Vector2(14.0, 66.0)
 	help.add_theme_font_size_override("font_size", 16)
 	help.add_theme_color_override("font_outline_color", Color(0.03, 0.02, 0.08))
 	help.add_theme_constant_override("outline_size", 4)
@@ -2350,15 +2516,31 @@ func update_help_text():
 	if help_label == null:
 		return
 	if not help_expanded:
-		help_label.text = "H: show controls"
+		help_label.text = "START: pause & controls" if using_gamepad else "H: show controls  |  Esc: pause"
 		return
-	help_label.text = (
+	help_label.text = get_controls_text()
+
+func get_controls_text() -> String:
+	if using_gamepad:
+		return (
+			"PS2 ULTIMATE SPIDER-MAN LAYOUT\n"
+			+ "Left stick / D-pad: move | Right stick: look (R3 recentre)\n"
+			+ "X: jump / double jump (hold = higher)\n"
+			+ "Circle: wall crawl / grab / combat throw\n"
+			+ "Square: punch / speed boost (while swinging)\n"
+			+ "Triangle: kick / climb web (while swinging)\n"
+			+ "L2: web attacks (tap = web shot; L2+Square bash, L2+Triangle yank kick, L2+Circle web dive, L2+back toss)\n"
+			+ "R2: web swing | L2+R2: web zip\n"
+			+ "Start: pause\n"
+			+ "Extras (unused in the original): R1 dodge | L1 + R2 web behind | X while swinging lets go with a hop"
+		)
+	return (
 		"MOVE  WASD | Space: jump (hold = higher), double jump, climb web, wall jump\n"
 		+ "WEB  Hold/release left mouse: swing | Double-click: web zip | Q + click: web behind | Right mouse: let go\n"
 		+ "SWING  E: speed boost | Space: climb web | F: web to nearby wall | walls grab automatically\n"
 		+ "FIGHT  E: punch combo | C: launcher kick (then Space to follow) / air: dive kick | Shift: dodge\n"
-		+ "WEB FIGHT  V: web shot (web downed thugs to keep them down) | V+E: yank & bash | V+C: web dive kick | V+S: yank & toss | F: grab & throw\n"
-		+ "Mouse wheel: orbit camera | R: reset | F3: telemetry | F4: visual mode | F5: swing solver | F6: shadows | H: hide"
+		+ "WEB FIGHT  V: web shot (web downed thugs) | V+E: yank & bash | V+C: yank & kick | V+F: web dive | V+S: yank & toss | F: grab & throw\n"
+		+ "Mouse wheel: orbit camera | R: reset | Esc: pause | F3: telemetry | F4: visual mode | F5: swing solver | F6: shadows | H: hide"
 	)
 
 func create_web_anchor_marker():

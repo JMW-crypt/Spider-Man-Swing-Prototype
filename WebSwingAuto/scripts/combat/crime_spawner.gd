@@ -45,7 +45,7 @@ func setup(combat_context, comic_tuning) -> void:
 		"pants_material": _toon(comic_tuning, Color(0.16, 0.20, 0.32)),
 		"skin_material": _toon(comic_tuning, Color(0.86, 0.64, 0.50)),
 		"gun_material": _toon(comic_tuning, Color(0.08, 0.08, 0.09)),
-		"threat_material": _flat(Color(1.0, 0.25, 0.2)),
+		"threat_material": _flat(Color(1.0, 0.97, 0.85)),  # white hit flash
 		"web_material": _web_material(),
 		"outline_material": comic_tuning.create_outline_material(
 			comic_tuning.character_outline_width_px * 0.8,
@@ -165,4 +165,17 @@ func nearest_group_distance(from: Vector3) -> float:
 	var best := INF
 	for group in groups:
 		best = minf(best, Vector3(group["center"]).distance_to(from))
+	return best
+
+func nearest_group_center(from: Vector3) -> Vector3:
+	var best := Vector3.INF
+	var best_distance := INF
+	for group in groups:
+		var thugs: Array = group["thugs"]
+		for thug in thugs:
+			if is_instance_valid(thug) and not thug.is_defeated():
+				var distance: float = thug.global_position.distance_to(from)
+				if distance < best_distance:
+					best_distance = distance
+					best = thug.global_position
 	return best
