@@ -48,6 +48,33 @@ const COMBAT_ACTION_CLIPS := {
 	"hurt": "sh_getting_thrown",
 }
 const ACTION_STATE := "action"
+# Clip retiming baked in at load: [lead-in trim, speed].
+#   "none"    keep the whole clip
+#   "motion"  skip the still frames before the move actually starts
+#   "takeoff" start at the bottom of the crouch (physics already launched us)
+const CLIP_RETIME := {
+	"sh_swing": ["none", 1.15],
+	"sh_swing_start": ["motion", 1.5],
+	"sh_swing_land": ["motion", 1.5],
+	"sh_swing_into_wall": ["motion", 1.6],
+	"sh_wall_run": ["none", 1.2],
+	"sh_jump": ["takeoff", 1.5],
+	"sh_jump_over": ["takeoff", 1.5],
+	"sh_stylish_flip": ["motion", 1.4],
+	"sh_drop_kick": ["motion", 1.0],
+	"sh_flip_kick": ["motion", 1.0],
+	"sh_knee_combo": ["motion", 1.0],
+	"sh_getting_thrown": ["motion", 1.2],
+}
+const BASE_RETIME := {
+	"landing": ["none", 1.6],
+}
+const RETIME_SAMPLE_RATE := 30.0
+# Combat clips play over (move duration x this), then finish out if you stand still.
+const COMBAT_CLIP_TIME_FACTOR := 1.4
+# Low Crawl laid flat against the wall: hips centred on the body, belly to the wall.
+const WALL_CRAWL_BODY_OFFSET := Vector3(0.0, 0.0, 0.45)
+const CHARACTER_ROOT_OFFSET := Vector3(0.0, -0.95, 0.0)
 const TRAVERSAL_STATES := [
 	"idle",
 	"run",
@@ -104,6 +131,9 @@ var last_combat_action := ""
 var pose_state: Dictionary = {}
 var pose_spine := Quaternion.IDENTITY
 var pose_spine_weight := 0.0
+var visual_rotation := Quaternion.IDENTITY
+var crawl_roll := 0.0
+var action_hold := 0.0
 
 func initialize() -> bool:
 	var character_scene := ResourceLoader.load(CHARACTER_SCENE_PATH) as PackedScene
@@ -116,7 +146,7 @@ func initialize() -> bool:
 		push_error("The Mixamo character scene root is not a Node3D.")
 		return false
 	character_root.name = "Ch44Visual"
-	character_root.position.y = -0.95
+	character_root.position = CHARACTER_ROOT_OFFSET
 	model_orientation_root = Node3D.new()
 	model_orientation_root.name = "ModelForwardCorrection"
 	model_orientation_root.rotation.y = MIXAMO_MODEL_FORWARD_YAW_OFFSET
@@ -184,7 +214,7 @@ func update_pose_layer(delta: float, inputs: Dictionary) -> void:
 	var progress: float = inputs.get("progress", -1.0)
 	var strike := 0.0
 	if progress >= 0.0:
-		strike = smoothstep(0.0, 0.3, progress) * (1.0 - smoothstep(0.7, 1.0, progress))
+		strike = smoothstep(0.0, 0.18, progress) * (1.0 - smoothstep(0.75, 1.0, progress))
 	var targets: Dictionary = {}
 	var spine_target := Quaternion.IDENTITY
 	var spine_weight := 0.0
@@ -285,8 +315,8 @@ func update_pose_layer(delta: float, inputs: Dictionary) -> void:
 				targets["right_leg"] = [(forward * 0.7 - up * 0.4).normalized(), (-up - forward * 0.3).normalized(), 0.8]
 				targets["left_leg"] = [(forward * 0.5 - up * 0.6).normalized(), (-up - forward * 0.5).normalized(), 0.8]
 
-	var rate: float = 18.0 * delta
-	var blend: float = 1.0 - exp(-16.0 * delta)
+	var rate: float = 30.0 * delta
+	var blend: float = 1.0 - exp(-28.0 * delta)
 	for limb in POSE_LIMBS:
 		var state: Dictionary = pose_state[limb]
 		var target_weight := 0.0
@@ -439,7 +469,111 @@ func _build_retargeted_animation_library() -> bool:
 		return false
 	_load_double_jump_flip_animation(animation_library)
 	_load_superhero_animations(animation_library)
+	for base_name in BASE_RETIME:
+		if animation_library.has_animation(base_name):
+			var retimed: Animation = _retime_clip(
+				animation_library.get_animation(base_name),
+				BASE_RETIME[base_name]
+			)
+			animation_library.remove_animation(base_name)
+			animation_library.add_animation(base_name, retimed)
 	return true
+
+static func _retime_clip(animation: Animation, setting: Array) -> Animation:
+	var start_time := 0.0
+	match String(setting[0]):
+		"motion":
+			start_time = _motion_start_time(animation)
+		"takeoff":
+			start_time = _takeoff_time(animation)
+	return _retime(animation, start_time, float(setting[1]))
+
+# Resamples a clip from start_time onward with the speed-up baked in.
+static func _retime(animation: Animation, start_time: float, speed: float) -> Animation:
+	var source_length: float = animation.length
+	start_time = clampf(start_time, 0.0, source_length * 0.6)
+	speed = maxf(speed, 0.1)
+	if start_time <= 0.001 and absf(speed - 1.0) < 0.001:
+		return animation
+	var result := Animation.new()
+	result.length = maxf((source_length - start_time) / speed, 0.05)
+	result.loop_mode = animation.loop_mode
+	var step: float = 1.0 / RETIME_SAMPLE_RATE
+	for track_index in range(animation.get_track_count()):
+		var track_type: int = animation.track_get_type(track_index)
+		if track_type not in [Animation.TYPE_POSITION_3D, Animation.TYPE_ROTATION_3D, Animation.TYPE_SCALE_3D]:
+			continue
+		var new_track: int = result.add_track(track_type)
+		result.track_set_path(new_track, animation.track_get_path(track_index))
+		result.track_set_interpolation_type(new_track, animation.track_get_interpolation_type(track_index))
+		var t := 0.0
+		while true:
+			var source_time: float = minf(start_time + t * speed, source_length)
+			match track_type:
+				Animation.TYPE_POSITION_3D:
+					result.position_track_insert_key(new_track, t, animation.position_track_interpolate(track_index, source_time))
+				Animation.TYPE_ROTATION_3D:
+					result.rotation_track_insert_key(new_track, t, animation.rotation_track_interpolate(track_index, source_time))
+				Animation.TYPE_SCALE_3D:
+					result.scale_track_insert_key(new_track, t, animation.scale_track_interpolate(track_index, source_time))
+			if t >= result.length:
+				break
+			t = minf(t + step, result.length)
+	return result
+
+# First moment the pose clearly leaves its opening frame (skips the idle lead-in).
+static func _motion_start_time(animation: Animation) -> float:
+	var tracks: Array[int] = []
+	for track_index in range(animation.get_track_count()):
+		if (
+			animation.track_get_type(track_index) == Animation.TYPE_ROTATION_3D
+			and animation.track_get_path(track_index).get_subname_count() > 0
+		):
+			tracks.append(track_index)
+	if tracks.is_empty() or animation.length <= 0.0:
+		return 0.0
+	var step: float = 1.0 / RETIME_SAMPLE_RATE
+	var deviations: Array[float] = []
+	var maximum := 0.0
+	var t := 0.0
+	while t <= animation.length:
+		var total := 0.0
+		for track_index in tracks:
+			var first: Quaternion = animation.rotation_track_interpolate(track_index, 0.0)
+			var now: Quaternion = animation.rotation_track_interpolate(track_index, t)
+			total += first.angle_to(now)
+		deviations.append(total)
+		maximum = maxf(maximum, total)
+		t += step
+	if maximum <= 0.0001:
+		return 0.0
+	for i in range(deviations.size()):
+		if deviations[i] > maximum * 0.15:
+			return maxf(0.0, (i - 1) * step)
+	return 0.0
+
+# Bottom of the jump crouch: the frame the hips sit lowest, early in the clip.
+static func _takeoff_time(animation: Animation) -> float:
+	for track_index in range(animation.get_track_count()):
+		var path: NodePath = animation.track_get_path(track_index)
+		if (
+			animation.track_get_type(track_index) != Animation.TYPE_POSITION_3D
+			or path.get_subname_count() == 0
+			or path.get_subname(0) != MIXAMO_HIPS_BONE
+		):
+			continue
+		var step: float = 1.0 / RETIME_SAMPLE_RATE
+		var best_time := 0.0
+		var best_height := INF
+		var t := 0.0
+		while t <= animation.length * 0.6:
+			var height: float = animation.position_track_interpolate(track_index, t).y
+			if height < best_height:
+				best_height = height
+				best_time = t
+			t += step
+		return best_time
+	return 0.0
 
 func _load_superhero_animations(animation_library: AnimationLibrary) -> void:
 	for clip_name in SUPERHERO_SOURCES:
@@ -466,6 +600,8 @@ func _load_superhero_animations(animation_library: AnimationLibrary) -> void:
 			continue
 		_flatten_root_motion(animation)
 		animation.loop_mode = Animation.LOOP_LINEAR if bool(entry[1]) else Animation.LOOP_NONE
+		if CLIP_RETIME.has(clip_name):
+			animation = _retime_clip(animation, CLIP_RETIME[clip_name])
 		if animation_library.add_animation(clip_name, animation) == OK:
 			superhero_clips[clip_name] = true
 
@@ -854,7 +990,7 @@ func update_presentation(
 			"parameters/wall_crawl/time_scale/scale"
 			if not superhero_clips.has("sh_swing_into_wall")
 			else "parameters/wall_crawl/base/time_scale/scale",
-			clampf(wall_tangent_velocity.length() / 6.0, 0.0, 1.6)
+			clampf(wall_tangent_velocity.length() / 4.0, 0.0, 2.2)
 		)
 	if web_attached and not previous_web_attached:
 		_fire_entry("swing")
@@ -943,11 +1079,28 @@ func update_presentation(
 			).length
 			var speed_scale: float = 1.0
 			if combat_action_duration > 0.05:
-				speed_scale = clampf(clip_length / combat_action_duration, 0.8, 3.0)
+				speed_scale = clampf(
+					clip_length / maxf(combat_action_duration * COMBAT_CLIP_TIME_FACTOR, 0.3),
+					1.0,
+					4.0
+				)
 			animation_tree.set("parameters/action/speed/scale", speed_scale)
+			action_hold = clip_length / speed_scale
 			if current_state == ACTION_STATE:
 				state_playback.start(ACTION_STATE)
 		target_state = ACTION_STATE
+	elif (
+		action_hold > 0.0
+		and current_state == ACTION_STATE
+		and not web_attached
+		and not wall_traversal_active
+		and horizontal_speed < 3.0
+		and not (jump_event in ["jump", "double_jump", "wall_jump"])
+		and target_state in ["idle", "run", "fall", "landing"]
+	):
+		# Let the kick/flip finish on screen instead of cutting to idle mid-move.
+		target_state = ACTION_STATE
+	action_hold = maxf(action_hold - delta, 0.0)
 	last_combat_action = combat_action
 
 	if target_state != current_state:
@@ -992,8 +1145,28 @@ func _update_visual_lean(
 		target_lean.x = clampf(-velocity.y * 0.004, -0.10, 0.10)
 	var blend := 1.0 - exp(-8.0 * delta)
 	visual_lean = visual_lean.lerp(target_lean, blend)
+	var target_rotation := Quaternion.from_euler(visual_lean)
+	var target_offset := CHARACTER_ROOT_OFFSET
+	if wall_mode == "wall_crawl" and superhero_clips.has("sh_low_crawl") and model_orientation_root != null:
+		# Lay the crawl flat on the wall: head up the wall, belly against it,
+		# turning the head toward the crawl direction (wall is the local XY plane).
+		var local_tangent: Vector3 = (
+			model_orientation_root.global_basis.inverse() * wall_tangent_velocity
+		)
+		if Vector2(local_tangent.x, local_tangent.y).length() > 0.5:
+			crawl_roll = lerp_angle(
+				crawl_roll,
+				atan2(-local_tangent.x, local_tangent.y),
+				1.0 - exp(-6.0 * delta)
+			)
+		target_rotation = Quaternion(Vector3(0.0, 0.0, 1.0), crawl_roll) * Quaternion(Vector3(1.0, 0.0, 0.0), -PI * 0.5)
+		target_offset = WALL_CRAWL_BODY_OFFSET
+	else:
+		crawl_roll = 0.0
+	visual_rotation = visual_rotation.slerp(target_rotation, blend)
 	if character_root != null:
-		character_root.rotation = visual_lean
+		character_root.quaternion = visual_rotation
+		character_root.position = character_root.position.lerp(target_offset, blend)
 
 func get_active_animation_state() -> String:
 	if state_playback == null:
@@ -1022,7 +1195,11 @@ func reset_presentation() -> void:
 	airborne_from_swing = false
 	last_combat_action = ""
 	visual_lean = Vector3.ZERO
+	visual_rotation = Quaternion.IDENTITY
+	crawl_roll = 0.0
+	action_hold = 0.0
 	if character_root != null:
 		character_root.rotation = Vector3.ZERO
+		character_root.position = CHARACTER_ROOT_OFFSET
 	if state_playback != null:
 		state_playback.start("idle")
