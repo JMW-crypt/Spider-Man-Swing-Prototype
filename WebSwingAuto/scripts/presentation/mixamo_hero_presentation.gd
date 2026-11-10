@@ -77,6 +77,13 @@ const COMBAT_CLIP_TIME_FACTOR := 1.4
 # Low Crawl laid flat against the wall: hips centred on the body, belly to the wall.
 const WALL_CRAWL_BODY_OFFSET := Vector3(0.0, 0.0, 0.45)
 const CHARACTER_ROOT_OFFSET := Vector3(0.0, -0.95, 0.0)
+# Plain two-tone suit painted onto the stand-in model (no logo, no pattern):
+# red upper body and head, blue from the waist down, blue gloves.
+const SUIT_ENABLED := true
+const SUIT_RED := Color(0.82, 0.07, 0.09)
+const SUIT_BLUE := Color(0.08, 0.20, 0.78)
+const SUIT_WAIST_HEIGHT := 0.5     # fraction of body height, measured in the rest pose
+const SUIT_GLOVE_REACH := 0.78     # fraction of half arm span where the gloves start
 const TRAVERSAL_STATES := [
 	"idle",
 	"run",
@@ -169,6 +176,8 @@ func initialize() -> bool:
 		return false
 
 	character_animation_player.root_node = NodePath("..")
+	if SUIT_ENABLED:
+		_apply_suit()
 	if not _build_retargeted_animation_library():
 		model_orientation_root.queue_free()
 		model_orientation_root = null
@@ -182,6 +191,55 @@ func initialize() -> bool:
 	_create_animation_tree()
 	_create_pose_modifier()
 	return true
+
+# Rebuilds each body mesh with per-vertex suit colours (worked out from the
+# rest/T-pose position, so the colours stay put when the body animates) and
+# gives it a flat material that uses those colours.
+func _apply_suit() -> void:
+	var suit_material := StandardMaterial3D.new()
+	suit_material.resource_name = "Suit_Red_Blue"
+	suit_material.vertex_color_use_as_albedo = true
+	suit_material.albedo_color = Color.WHITE
+	suit_material.roughness = 0.55
+	for mesh_node in character_root.find_children("*", "MeshInstance3D", true, false):
+		var mesh_instance := mesh_node as MeshInstance3D
+		var source_mesh := mesh_instance.mesh
+		if source_mesh == null:
+			continue
+		var bounds: AABB = source_mesh.get_aabb()
+		var height: float = maxf(bounds.size.y, 0.01)
+		var half_span: float = maxf(bounds.size.x * 0.5, 0.01)
+		var center_x: float = bounds.position.x + bounds.size.x * 0.5
+		var suited := ArrayMesh.new()
+		for surface_index in range(source_mesh.get_surface_count()):
+			var arrays: Array = source_mesh.surface_get_arrays(surface_index)
+			var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+			var colors := PackedColorArray()
+			colors.resize(vertices.size())
+			for i in range(vertices.size()):
+				var vertex: Vector3 = vertices[i]
+				var body_height: float = (vertex.y - bounds.position.y) / height
+				var reach: float = absf(vertex.x - center_x) / half_span
+				var color: Color = SUIT_RED
+				if body_height < SUIT_WAIST_HEIGHT or reach > SUIT_GLOVE_REACH:
+					color = SUIT_BLUE
+				colors[i] = color.srgb_to_linear()
+			arrays[Mesh.ARRAY_COLOR] = colors
+			var flags: int = 0
+			var bones = arrays[Mesh.ARRAY_BONES]
+			if bones != null and vertices.size() > 0 and bones.size() == vertices.size() * 8:
+				flags = Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS
+			suited.add_surface_from_arrays(
+				source_mesh.surface_get_primitive_type(surface_index),
+				arrays,
+				[],
+				{},
+				flags
+			)
+			suited.surface_set_material(surface_index, suit_material)
+		mesh_instance.mesh = suited
+		for surface_index in range(suited.get_surface_count()):
+			mesh_instance.set_surface_override_material(surface_index, suit_material)
 
 func _create_pose_modifier() -> void:
 	pose_modifier = ProceduralPoseModifierScript.new()

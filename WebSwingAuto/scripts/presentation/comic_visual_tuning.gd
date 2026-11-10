@@ -46,6 +46,10 @@ func create_toon_material(source_material: Material) -> ShaderMaterial:
 		var standard_material := source_material as StandardMaterial3D
 		base_color = standard_material.albedo_color
 		albedo_texture = standard_material.albedo_texture
+		toon_material.set_shader_parameter(
+			"use_vertex_color",
+			standard_material.vertex_color_use_as_albedo
+		)
 	base_color = _saturate_color(base_color, saturation_multiplier)
 	toon_material.set_shader_parameter("base_color", base_color)
 	toon_material.set_shader_parameter("albedo_texture", albedo_texture)
