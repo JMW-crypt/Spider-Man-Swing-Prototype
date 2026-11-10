@@ -449,12 +449,16 @@ func update_active_wall_traversal(
 			swing_tuning.gravity
 		):
 			return true
+		var lost_normal: Vector3 = wall_crawl_controller.wall_normal
 		wall_crawl_controller.exit(player, wall_crawl_tuning, "wall_lost")
 		set_traversal_state(TraversalState.AIRBORNE, "wall_lost")
+		vault_if_cresting(lost_normal)
 		return false
 	if not wall_supports_step(crawl_input):
+		var ledge_normal: Vector3 = wall_crawl_controller.wall_normal
 		wall_crawl_controller.exit(player, wall_crawl_tuning, "ledge")
 		set_traversal_state(TraversalState.AIRBORNE, "ledge")
+		vault_if_cresting(ledge_normal)
 		return false
 	if not wall_crawl_controller.update_motion(
 		player,
@@ -1797,6 +1801,16 @@ func update_character_animation(delta: float):
 		wall_pose_weight if wall_crawl_controller.active else blend
 	)
 	apply_fallback_combat_pose()
+
+# Climbing off the top of a wall: hop up and over onto the roof and play the
+# Jump Over vault. Sideways/downward wall exits don't vault.
+func vault_if_cresting(wall_normal: Vector3) -> void:
+	if player.velocity.y < 0.5 or wall_normal.length_squared() < 0.01:
+		return
+	var over: Vector3 = -Vector3(wall_normal.x, 0.0, wall_normal.z).normalized()
+	player.velocity = over * 6.0 + Vector3.UP * maxf(player.velocity.y, 7.0)
+	if mixamo_hero_presentation != null:
+		mixamo_hero_presentation.trigger_ledge_vault()
 
 func current_combat_action() -> String:
 	if combat == null or web_active or wall_crawl_controller.active:

@@ -48,6 +48,8 @@ const COMBAT_ACTION_CLIPS := {
 	"hurt": "sh_getting_thrown",
 }
 const ACTION_STATE := "action"
+# Vault over the top of a wall (Jump Over). Only used when cresting a ledge.
+const LEDGE_VAULT_STATE := "ledge_vault"
 # Clip retiming baked in at load: [lead-in trim, speed].
 #   "none"    keep the whole clip
 #   "motion"  skip the still frames before the move actually starts
@@ -134,6 +136,7 @@ var pose_spine_weight := 0.0
 var visual_rotation := Quaternion.IDENTITY
 var crawl_roll := 0.0
 var action_hold := 0.0
+var ledge_vault_requested := false
 
 func initialize() -> bool:
 	var character_scene := ResourceLoader.load(CHARACTER_SCENE_PATH) as PackedScene
@@ -867,11 +870,8 @@ func _create_animation_tree() -> void:
 	if superhero_clips.has("sh_low_crawl"):
 		# Low Crawl, played at the speed Spidey actually crawls.
 		crawl_base = _scaled_animation_node("mixamo/sh_low_crawl")
-	state_machine.add_node(
-		"wall_crawl",
-		_with_entry_clip(crawl_base, "sh_swing_into_wall"),
-		Vector2(0.0, 1.0)
-	)
+	# Straight into the crawl on contact, no hurdle/entry clip.
+	state_machine.add_node("wall_crawl", crawl_base, Vector2(0.0, 1.0))
 	state_machine.add_node(
 		"wall_run",
 		_with_entry_clip(
@@ -890,9 +890,15 @@ func _create_animation_tree() -> void:
 	)
 	state_machine.add_node(
 		"swing_release",
-		_animation_node(_clip_or("sh_jump_over", "mixamo/swing_release")),
+		_animation_node(_clip_or("sh_jump", "mixamo/swing_release")),
 		Vector2(-2.0, 1.0)
 	)
+	if superhero_clips.has("sh_jump_over"):
+		state_machine.add_node(
+			LEDGE_VAULT_STATE,
+			_animation_node("mixamo/sh_jump_over"),
+			Vector2(-3.0, 1.0)
+		)
 	var action_clips: Array[String] = []
 	for action_clip in COMBAT_ACTION_CLIPS.values():
 		if superhero_clips.has(action_clip) and not action_clips.has(action_clip):
@@ -929,6 +935,8 @@ func _create_animation_tree() -> void:
 		traversal_states.append(DOUBLE_JUMP_FLIP_STATE)
 	if state_machine.has_node(ACTION_STATE):
 		traversal_states.append(ACTION_STATE)
+	if state_machine.has_node(LEDGE_VAULT_STATE):
+		traversal_states.append(LEDGE_VAULT_STATE)
 	for from_state in traversal_states:
 		for to_state in traversal_states:
 			if from_state != to_state:
@@ -987,14 +995,12 @@ func update_presentation(
 	var wall_traversal_active: bool = wall_mode in ["wall_run", "wall_crawl"]
 	if superhero_clips.has("sh_low_crawl"):
 		animation_tree.set(
-			"parameters/wall_crawl/time_scale/scale"
-			if not superhero_clips.has("sh_swing_into_wall")
-			else "parameters/wall_crawl/base/time_scale/scale",
+			"parameters/wall_crawl/time_scale/scale",
 			clampf(wall_tangent_velocity.length() / 4.0, 0.0, 2.2)
 		)
 	if web_attached and not previous_web_attached:
 		_fire_entry("swing")
-	if wall_traversal_active and not previous_wall_active and previous_web_attached:
+	if wall_mode == "wall_run" and not previous_wall_active and previous_web_attached:
 		_fire_entry(wall_mode)
 	if previous_web_attached and not web_attached:
 		airborne_from_swing = true
@@ -1058,6 +1064,16 @@ func update_presentation(
 	elif horizontal_speed > 0.4:
 		target_state = "run"
 
+	if ledge_vault_requested and has_vault_state() and not web_attached and not wall_traversal_active:
+		target_state = LEDGE_VAULT_STATE
+		if current_state == LEDGE_VAULT_STATE:
+			state_playback.start(LEDGE_VAULT_STATE)
+	elif current_state == LEDGE_VAULT_STATE and (
+		state_playback.get_current_play_position()
+		< state_playback.get_current_length()
+	) and not web_attached and not wall_traversal_active and not on_floor:
+		target_state = LEDGE_VAULT_STATE
+	ledge_vault_requested = false
 	if current_state == "swing_release" and (
 		state_playback.get_current_play_position()
 		< state_playback.get_current_length()
@@ -1116,6 +1132,14 @@ func update_presentation(
 	previous_airborne = not on_floor and not web_attached and not wall_traversal_active
 	previous_web_attached = web_attached
 	previous_wall_active = wall_traversal_active
+
+# Called by the world when Spidey crests the top of a wall.
+func trigger_ledge_vault() -> void:
+	ledge_vault_requested = true
+
+func has_vault_state() -> bool:
+	var root := animation_tree.tree_root as AnimationNodeStateMachine
+	return root != null and root.has_node(LEDGE_VAULT_STATE)
 
 func state_machine_has_action() -> bool:
 	var root := animation_tree.tree_root as AnimationNodeStateMachine
@@ -1198,6 +1222,7 @@ func reset_presentation() -> void:
 	visual_rotation = Quaternion.IDENTITY
 	crawl_roll = 0.0
 	action_hold = 0.0
+	ledge_vault_requested = false
 	if character_root != null:
 		character_root.rotation = Vector3.ZERO
 		character_root.position = CHARACTER_ROOT_OFFSET
