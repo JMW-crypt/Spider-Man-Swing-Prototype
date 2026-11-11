@@ -47,11 +47,10 @@ extends Resource
 @export var camera_diagonal_yaw_max_velocity_degrees: float = 75.0
 @export_range(0.0, 1.0, 0.01) var camera_diagonal_yaw_min_forward_input: float = 0.5
 @export_range(0.0, 1.0, 0.01) var camera_diagonal_yaw_min_lateral_input: float = 0.5
+# Left-stick diagonals nudge the camera only while swinging; on foot and in the
+# air the left stick moves the character and never turns the camera.
 @export var camera_diagonal_yaw_allowed_states: PackedStringArray = PackedStringArray([
-	"grounded",
-	"airborne",
-	"web_attached",
-	"wall_run"
+	"web_attached"
 ])
 @export var character_turn_speed: float = 1.2
 @export var default_camera_distance: float = 14.0

@@ -16,13 +16,12 @@ func _initialize() -> void:
 	if not Facing.forward_for_yaw(forward_yaw).is_equal_approx(Vector3.FORWARD):
 		_fail("Forward locomotion faces the corrected visual-forward direction")
 		return
-	var backward_heading: float = Facing.locomotion_yaw(
-		forward_yaw,
-		Vector3.BACK,
-		-1.0
-	)
-	if not is_equal_approx(backward_heading, forward_yaw):
-		_fail("Backward movement keeps the visual facing forward for a backward-run pose")
+	var backward_heading: float = Facing.locomotion_yaw(forward_yaw, Vector3.BACK)
+	if not Facing.forward_for_yaw(backward_heading).is_equal_approx(Vector3.BACK):
+		_fail("Moving toward the camera turns the character around to face that way")
+		return
+	if not is_equal_approx(Facing.locomotion_yaw(forward_yaw, Vector3.ZERO), forward_yaw):
+		_fail("No movement keeps the current facing")
 		return
 
 	var wall_normals := [

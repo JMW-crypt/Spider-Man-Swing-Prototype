@@ -7,12 +7,10 @@ static func yaw_for_forward(forward: Vector3) -> float:
 	horizontal_forward = horizontal_forward.normalized()
 	return atan2(-horizontal_forward.x, -horizontal_forward.z)
 
-static func locomotion_yaw(
-	current_yaw: float,
-	movement_direction: Vector3,
-	forward_input: float
-) -> float:
-	if forward_input <= 0.01:
+# USM-style: the character turns to face whichever way it is moving, a full
+# 360 degrees, including running straight toward the camera.
+static func locomotion_yaw(current_yaw: float, movement_direction: Vector3) -> float:
+	if Vector2(movement_direction.x, movement_direction.z).length_squared() <= 0.0001:
 		return current_yaw
 	return yaw_for_forward(movement_direction)
 

@@ -11,13 +11,17 @@ extends Node
 #                up and juggle). In the air: dive kick.
 #   V [L2]       Web shot. Three shots web a thug up; one shot on a downed
 #                thug keeps him down for good.
+#   F [Circle]   In a fight (thugs nearby, not on a wall): the same web shot.
+#                Otherwise Circle is wall traversal (handled by world.gd).
 #   V + E        Web yank and bash.      V + C   Web yank and kick (launches him).
 #   V + F        Web dive kick (zip to target).  V + S   Web yank and toss.
-#   F [Circle]   Grab and throw a nearby thug (thrown thugs bowl over others).
-#   Shift [R1]   Dodge. Dodge just before a hit (spider-sense warning) for a
+#   G [R1]       Grab a nearby thug and hold him; R1 again (or any attack
+#                button) throws him toward the left stick, or camera-forward.
+#   Shift [L1]   Dodge. Dodge just before a hit (spider-sense warning) for a
 #                slow-motion perfect dodge and bonus counter damage.
 
 const PresentationFacingScript = preload("res://scripts/presentation/presentation_facing.gd")
+const GRAB_LIFT_TIME := 0.18
 const ThugScript = preload("res://scripts/combat/thug.gd")
 
 const GROUND_STRING: Array[Dictionary] = [
@@ -154,6 +158,9 @@ func _tick_timers(delta: float) -> void:
 		health = minf(health + tuning.health_regen_per_second * delta, tuning.player_max_health)
 
 func _read_inputs(delta: float) -> void:
+	if control_mode == "grab":
+		_read_grab_inputs()
+		return
 	if Input.is_action_just_pressed("combat_web"):
 		web_held = true
 		web_hold_time = 0.0
@@ -189,7 +196,10 @@ func _read_inputs(delta: float) -> void:
 	if web_modifier and Input.is_action_just_pressed("wall_traverse"):
 		web_combo_used = true
 		_start_web_dive()
-	elif Input.is_action_just_pressed("wall_traverse") and player.is_on_floor() and control_mode == "":
+	elif world.circle_web_shot:
+		# Circle in a fight: same web shot as tapping L2.
+		_web_shot()
+	if Input.is_action_just_pressed("combat_grab") and player.is_on_floor() and control_mode == "":
 		var target = _find_target(tuning.grab_range, -1.0)
 		if target != null and not target.is_airborne_victim():
 			_start_grab(target)
@@ -576,18 +586,40 @@ func _update_grab(delta: float, gravity: float) -> void:
 	if not is_instance_valid(grab_target):
 		_set_mode("")
 		return
-	var lift: float = clampf(mode_time / 0.18, 0.0, 1.0)
+	var lift: float = clampf(mode_time / GRAB_LIFT_TIME, 0.0, 1.0)
 	grab_target.set_held_position(player.global_position + Vector3(0.0, lerpf(0.4, 2.3, lift), 0.0))
-	if mode_time >= 0.4:
-		var dir := _facing_dir()
-		grab_target.throw_with(dir * tuning.throw_speed + Vector3(0.0, 6.0, 0.0), 20.0)
-		_face(dir)
-		_set_pose("throw", 0.3)
-		combo_count += 1
-		combo_timer = tuning.combo_reset_time
-		combo_pop = 1.0
-		grab_target = null
+	if pose_action == "grab":
+		pose_time = minf(pose_time, pose_duration * 0.5)  # Keep him held overhead.
+
+# While holding a thug: R1 again (or any attack button) throws him toward the
+# left stick, or straight ahead of the camera if the stick is neutral.
+func _read_grab_inputs() -> void:
+	if mode_time < GRAB_LIFT_TIME:
+		return
+	for action in ["combat_grab", "combat_punch", "combat_kick", "combat_web", "wall_traverse"]:
+		if Input.is_action_just_pressed(action):
+			throw_held(get_throw_direction())
+			return
+
+func get_throw_direction() -> Vector3:
+	var dir: Vector3 = world.camera_relative_direction(world.movement_input_snapshot)
+	if dir.length_squared() <= 0.01:
+		dir = world.camera_relative_direction(Vector2(0.0, 1.0))
+	dir.y = 0.0
+	return dir.normalized()
+
+func throw_held(dir: Vector3) -> void:
+	if not is_instance_valid(grab_target):
 		_set_mode("")
+		return
+	grab_target.throw_with(dir * tuning.throw_speed + Vector3(0.0, 6.0, 0.0), 20.0)
+	_face(dir)
+	_set_pose("throw", 0.3)
+	combo_count += 1
+	combo_timer = tuning.combo_reset_time
+	combo_pop = 1.0
+	grab_target = null
+	_set_mode("")
 
 func _start_dodge() -> void:
 	var dir: Vector3 = _facing_dir()

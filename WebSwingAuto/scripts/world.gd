@@ -137,6 +137,9 @@ var detected_wall_candidate: Dictionary = {}
 
 var telemetry_label: Label
 var input_display  # InputDisplayScript; untyped so its custom methods compile.
+# True on the tick Circle is pressed in a fight (not swinging, not on a wall):
+# combat turns it into a web shot instead of wall traversal.
+var circle_web_shot := false
 var telemetry_log_elapsed: float = 0.0
 var telemetry_tick_index: int = 0
 var telemetry_tick_steering_delta := Vector3.ZERO
@@ -259,7 +262,11 @@ func _physics_process(delta):
 	wall_crawl_controller.advance_cooldown(delta)
 	wall_detected = false
 	detected_wall_candidate.clear()
-	if Input.is_action_just_pressed("wall_traverse"):
+	circle_web_shot = (
+		Input.is_action_just_pressed("wall_traverse")
+		and is_circle_combat_context()
+	)
+	if Input.is_action_just_pressed("wall_traverse") and not circle_web_shot:
 		wall_run_entry_eligible = false
 	update_web_target_indicator(delta)
 	swing_jump_consumed = false
@@ -335,6 +342,17 @@ func _physics_process(delta):
 		reset_player()
 	update_traversal_telemetry(delta)
 	resetting_player = false
+
+# Circle is a web shot when thugs are in fighting range and you're on foot or in
+# the air away from walls; otherwise it stays wall traversal.
+func is_circle_combat_context() -> bool:
+	return (
+		combat != null
+		and not web_active
+		and not wall_crawl_controller.active
+		and not player.is_on_wall()
+		and combat.has_enemies_near(swing_tuning.camera_combat_radius)
+	)
 
 func update_traversal_state(reason: String):
 	var wall_state: int = WallCrawlMathScript.STATE_AIRBORNE
@@ -861,19 +879,12 @@ func handle_player_movement(delta: float, allow_jump: bool = true):
 			space_context_action = "web_climb"
 		return
 
-	var movement_input: Vector2 = movement_input_snapshot
-	var camera_forward := Vector3(-sin(camera_yaw), 0.0, -cos(camera_yaw))
-	var camera_right := Vector3(cos(camera_yaw), 0.0, -sin(camera_yaw))
-	var desired_direction: Vector3 = (
-		camera_right * movement_input.x
-		+ camera_forward * movement_input.y
-	)
+	var desired_direction: Vector3 = camera_relative_direction(movement_input_snapshot)
 	if desired_direction.length_squared() > 0.0001:
 		desired_direction = desired_direction.normalized()
 		character_heading_yaw = PresentationFacingScript.locomotion_yaw(
 			character_heading_yaw,
-			desired_direction,
-			movement_input.y
+			desired_direction
 		)
 
 	if player.is_on_floor():
@@ -916,6 +927,14 @@ func handle_player_movement(delta: float, allow_jump: bool = true):
 		player.velocity.y = swing_tuning.jump_force
 		jump_hold_timer = swing_tuning.jump_hold_time
 		jumps_remaining -= 1
+
+# Left-stick input turned into a world direction relative to where the camera is
+# looking right now (up = away from the camera, down = toward it). On foot the
+# camera yaw only moves with the right stick, so this never feeds back into it.
+func camera_relative_direction(stick: Vector2) -> Vector3:
+	var camera_forward := Vector3(-sin(camera_yaw), 0.0, -cos(camera_yaw))
+	var camera_right := Vector3(cos(camera_yaw), 0.0, -sin(camera_yaw))
+	return camera_right * stick.x + camera_forward * stick.y
 
 func attach_web(screen_position: Vector2, rear_shot: bool = false):
 	if camera == null or player == null:
@@ -1868,8 +1887,9 @@ func update_camera(delta: float):
 	var look := Input.get_vector("camera_left", "camera_right", "camera_up", "camera_down")
 	if absf(look.x) > 0.0:
 		camera_orbit_offset -= look.x * swing_tuning.camera_stick_yaw_speed * delta
-	elif player.velocity.length() > 4.0:
-		# USM: let go of the stick and the camera drifts back behind Spidey.
+	elif web_active and player.velocity.length() > 4.0:
+		# Swinging only: let go of the stick and the camera drifts back behind
+		# the swing. On foot the yaw belongs to the right stick alone.
 		camera_orbit_offset = lerp_angle(
 			camera_orbit_offset,
 			0.0,
@@ -2548,20 +2568,20 @@ func get_controls_text() -> String:
 			"PS2 ULTIMATE SPIDER-MAN LAYOUT\n"
 			+ "Left stick / D-pad: move | Right stick: look (R3 recentre)\n"
 			+ "X: jump / double jump (hold = higher)\n"
-			+ "Circle: wall crawl / grab / combat throw\n"
+			+ "Circle: wall crawl | in a fight: web shot (3 webs up a thug, 1 keeps a downed thug down)\n"
 			+ "Square: punch / speed boost (while swinging)\n"
 			+ "Triangle: kick / climb web (while swinging)\n"
 			+ "L2: web attacks (tap = web shot; L2+Square bash, L2+Triangle yank kick, L2+Circle web dive, L2+back toss)\n"
 			+ "R2: web swing | L2+R2: web zip\n"
-			+ "Start: pause\n"
-			+ "Extras (unused in the original): R1 dodge | L1 + R2 web behind | X while swinging lets go with a hop"
+			+ "R1: grab a thug, R1 again to throw (toward the left stick) | L1: dodge\n"
+			+ "Start: pause | X while swinging lets go with a hop"
 		)
 	return (
 		"MOVE  WASD | Space: jump (hold = higher), double jump, climb web, wall jump\n"
 		+ "WEB  Hold/release left mouse: swing | Double-click: web zip | Q + click: web behind | Right mouse: let go\n"
 		+ "SWING  E: speed boost | Space: climb web | F: web to nearby wall | walls grab automatically\n"
 		+ "FIGHT  E: punch combo | C: launcher kick (then Space to follow) / air: dive kick | Shift: dodge\n"
-		+ "WEB FIGHT  V: web shot (web downed thugs) | V+E: yank & bash | V+C: yank & kick | V+F: web dive | V+S: yank & toss | F: grab & throw\n"
+		+ "WEB FIGHT  V (or F in a fight): web shot (web downed thugs) | V+E: yank & bash | V+C: yank & kick | V+F: web dive | V+S: yank & toss | G: grab, G again to throw\n"
 		+ "Mouse wheel: orbit camera | R: reset | Esc: pause | F3: telemetry | F4: visual mode | F5: swing solver | F6: shadows | F7: input display | H: hide"
 	)
 

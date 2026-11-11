@@ -40,11 +40,11 @@ const BUTTON_NAMES := {
 }
 const BUTTON_MEANINGS := {
 	JOY_BUTTON_A: "JUMP",
-	JOY_BUTTON_B: "WALL / GRAB",
+	JOY_BUTTON_B: "WALL / WEB SHOT",
 	JOY_BUTTON_X: "PUNCH / BOOST",
 	JOY_BUTTON_Y: "KICK / CLIMB WEB",
-	JOY_BUTTON_LEFT_SHOULDER: "WEB BEHIND (w/ R2)",
-	JOY_BUTTON_RIGHT_SHOULDER: "DODGE",
+	JOY_BUTTON_LEFT_SHOULDER: "DODGE",
+	JOY_BUTTON_RIGHT_SHOULDER: "GRAB / THROW",
 	JOY_BUTTON_START: "PAUSE",
 	JOY_BUTTON_BACK: "SELECT",
 	JOY_BUTTON_RIGHT_STICK: "RECENTRE CAMERA",
@@ -103,7 +103,7 @@ func _poll() -> void:
 	var l2_down := l2 > TRIGGER_THRESHOLD
 	var r2_down := r2 > TRIGGER_THRESHOLD
 	if r2_down and not r2_was_down:
-		add_log(describe_r2_press(l2_down, buttons_down.get(JOY_BUTTON_LEFT_SHOULDER, false)))
+		add_log(describe_r2_press(l2_down))
 	elif not r2_down and r2_was_down:
 		add_log("R2 released  LET GO")
 	if l2_down and not l2_was_down and not r2_down:
@@ -129,12 +129,8 @@ func describe_button(button: int, l2_held: bool) -> String:
 		return "L2+%s  %s" % [button_name, L2_MEANINGS[button]]
 	return ("%s  %s" % [button_name, BUTTON_MEANINGS.get(button, "")]).strip_edges()
 
-func describe_r2_press(l2_held: bool, l1_held: bool) -> String:
-	if l2_held:
-		return "L2+R2  WEB ZIP"
-	if l1_held:
-		return "L1+R2  WEB BEHIND"
-	return "R2  SWING"
+func describe_r2_press(l2_held: bool) -> String:
+	return "L2+R2  WEB ZIP" if l2_held else "R2  SWING"
 
 func add_log(text: String) -> void:
 	press_log.push_front({"text": text.strip_edges(), "time": clock})

@@ -12,12 +12,16 @@ A Godot-based web swinging prototype inspired by Spider-Man 2.
 Press **H** in game to show this list.
 
 **PlayStation controller (Ultimate Spider-Man PS2 layout)**
-- **Left stick:** move. **Right stick:** camera (**R3** recentres).
+- **Left stick:** move, relative to the camera (up = away, down = toward the camera, sideways = run across the screen). Spidey turns to face where he runs.
+- **Right stick:** camera (**R3** recentres). On foot the camera only turns when you move the right stick; while swinging it follows the swing.
 - **✕:** jump / double jump (hold for higher). While swinging: let go with a hop.
-- **R2 (hold):** web swing; keep holding to grab the next anchor. **L2+R2:** web zip to the building ahead (rooftop edges vault you over), or a forward burst in open air.
-- **□:** punch combo / speed boost while swinging. **△:** kick (launcher on the ground, dive kick in the air) / climb web while swinging. **○:** wall crawl, grab, throw.
+- **R2 (hold):** web swing; keep holding to grab the next anchor. **L2+R2:** web zip, a forward burst.
+- **□:** punch combo / speed boost while swinging. **△:** kick (launcher on the ground, dive kick in the air) / climb web while swinging.
+- **○:** wall crawl. In a fight (thugs nearby, not on a wall): web shot, same as tapping L2.
 - **L2:** web shot. **L2+□:** yank & bash. **L2+△:** yank & kick. **L2+○:** web dive. **L2 + back on the stick:** yank & toss.
-- Extras not in the original game: **R1** dodge, **L1 + R2** web behind you. **Start:** show controls. **Select:** reset.
+- **R1:** grab the nearest thug; **R1** again (or any attack button) throws him toward the left stick, or straight ahead if the stick is centred. Thrown thugs bowl over their friends.
+- **L1:** dodge. Dodge on the spider-sense warning for slow-mo and bonus counter damage.
+- **Start:** pause and controls.
 
 **Keyboard and mouse**
 
@@ -34,9 +38,9 @@ Press **H** in game to show this list.
 **Combat** (street crime appears around the city, marked by a red **!**)
 - **E:** Punch combo (4 hits; the last knocks down). In the air near a thug: air juggle combo.
 - **C:** Launcher kick (press **Space** right after to leap up and juggle). In the air: dive kick.
-- **V:** Web shot. Three shots web a thug up; web a *downed* thug and he stays down.
+- **V** (or **F** when thugs are nearby): Web shot. Three shots web a thug up; web a *downed* thug and he stays down.
 - **V+E:** Web yank & bash. **V+C:** Web yank & kick. **V+F:** Web dive. **V+S:** Web yank & toss.
-- **F (on the ground):** Grab & throw. Thrown thugs bowl over their friends.
+- **G:** Grab a thug; **G** again (or any attack key) throws him the way you're steering. Thrown thugs bowl over their friends.
 - **Left Shift:** Dodge. Dodge on the spider-sense warning for slow-mo and bonus counter damage.
 
 **Other**

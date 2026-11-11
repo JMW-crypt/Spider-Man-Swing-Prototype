@@ -229,9 +229,13 @@ func _draw_strands(delta: float) -> void:
 	for strand in strands:
 		var t: float = float(strand["age"]) / float(strand["life"])
 		var to: Vector3 = strand["to"]
-		var follow: Node3D = strand["follow"]
-		if follow != null and is_instance_valid(follow):
+		# Untyped: the followed thug may already be freed, and assigning a freed
+		# object to a typed variable is a script error.
+		var follow = strand["follow"]
+		if is_instance_valid(follow):
 			to = follow.global_position + Vector3(0.0, 1.0, 0.0)
+		else:
+			strand["follow"] = null
 		var from: Vector3 = strand["from"]
 		# Lingering webs droop and fall away from the anchor as they fade.
 		from += Vector3(0.0, -6.0 * t * t, 0.0)

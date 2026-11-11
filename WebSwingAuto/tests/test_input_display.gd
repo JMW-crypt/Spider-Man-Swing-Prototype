@@ -34,10 +34,11 @@ func _run_tests() -> void:
 		"punch": [display.describe_button(JOY_BUTTON_X, false), "SQUARE  PUNCH / BOOST"],
 		"yank bash": [display.describe_button(JOY_BUTTON_X, true), "L2+SQUARE  YANK & BASH"],
 		"web dive": [display.describe_button(JOY_BUTTON_B, true), "L2+O  WEB DIVE"],
-		"dodge": [display.describe_button(JOY_BUTTON_RIGHT_SHOULDER, false), "R1  DODGE"],
-		"swing": [display.describe_r2_press(false, false), "R2  SWING"],
-		"zip": [display.describe_r2_press(true, false), "L2+R2  WEB ZIP"],
-		"web behind": [display.describe_r2_press(false, true), "L1+R2  WEB BEHIND"],
+		"grab": [display.describe_button(JOY_BUTTON_RIGHT_SHOULDER, false), "R1  GRAB / THROW"],
+		"dodge": [display.describe_button(JOY_BUTTON_LEFT_SHOULDER, false), "L1  DODGE"],
+		"circle": [display.describe_button(JOY_BUTTON_B, false), "O  WALL / WEB SHOT"],
+		"swing": [display.describe_r2_press(false), "R2  SWING"],
+		"zip": [display.describe_r2_press(true), "L2+R2  WEB ZIP"],
 	}
 	for key in expected:
 		if expected[key][0] != expected[key][1]:
