@@ -1,4 +1,4 @@
-class_name MixamoHeroPresentation
+﻿class_name MixamoHeroPresentation
 extends Node3D
 
 const CHARACTER_SCENE_PATH := "res://local_reference/Character/Ch44_nonPBR.fbx"
@@ -79,7 +79,7 @@ const WALL_CRAWL_BODY_OFFSET := Vector3(0.0, 0.0, 0.45)
 const CHARACTER_ROOT_OFFSET := Vector3(0.0, -0.95, 0.0)
 # Plain two-tone suit painted onto the stand-in model (no logo, no pattern):
 # red upper body and head, blue from the waist down, blue gloves.
-const SUIT_ENABLED := true
+const SUIT_ENABLED := false
 const SUIT_RED := Color(0.82, 0.07, 0.09)
 const SUIT_BLUE := Color(0.08, 0.20, 0.78)
 const SUIT_WAIST_HEIGHT := 0.5     # fraction of body height, measured in the rest pose
@@ -1286,3 +1286,5 @@ func reset_presentation() -> void:
 		character_root.position = CHARACTER_ROOT_OFFSET
 	if state_playback != null:
 		state_playback.start("idle")
+
+
