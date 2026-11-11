@@ -5,7 +5,7 @@ cd /d "%~dp0"
 set GODOT=GodotEngine\Godot_v4.7.2-stable_win64.exe
 echo ===== IMPORT > checks_log.txt
 "%GODOT%" --headless --path WebSwingAuto --import >> checks_log.txt 2>&1
-for %%t in (test_pendulum_rope_solver test_city_layout test_combat test_controller_layout test_comic_visual_mode test_legacy_spring_solver test_traversal_math test_web_zip_steering test_camera_diagonal_steering test_wall_crawl_math test_presentation_orientation test_mixamo_hero_presentation) do (
+for %%t in (test_pendulum_rope_solver test_city_layout test_combat test_controller_layout test_comic_visual_mode test_legacy_spring_solver test_traversal_math test_web_zip_steering test_camera_diagonal_steering test_wall_crawl_math test_presentation_orientation test_mixamo_hero_presentation test_input_display) do (
   echo ===== %%t >> checks_log.txt
   "%GODOT%" --headless --path WebSwingAuto -s tests/%%t.gd >> checks_log.txt 2>&1
   call echo exit code %%errorlevel%% >> checks_log.txt

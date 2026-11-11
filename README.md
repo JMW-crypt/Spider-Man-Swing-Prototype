@@ -40,7 +40,7 @@ Press **H** in game to show this list.
 - **Left Shift:** Dodge. Dodge on the spider-sense warning for slow-mo and bonus counter damage.
 
 **Other**
-- **Mouse wheel:** Orbit camera. **R:** Reset. **F3:** Telemetry. **F4:** Comic / plain visuals.
+- **Mouse wheel:** Orbit camera. **R:** Reset. **F3:** Telemetry. **F4:** Comic / plain visuals. **F7:** Controller input display (for recordings).
 - **F5:** Pendulum / legacy swing physics. **F6:** Sun shadows (off by default for integrated GPUs).
 
 ## Roadmap

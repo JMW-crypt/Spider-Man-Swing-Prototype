@@ -25,6 +25,7 @@ const CombatTuningScript = preload("res://scripts/combat/combat_tuning.gd")
 const CrimeSpawnerScript = preload("res://scripts/combat/crime_spawner.gd")
 const SPEED_LINES_SHADER = preload("res://shaders/speed_lines.gdshader")
 const PauseMenuScript = preload("res://scripts/presentation/pause_menu.gd")
+const InputDisplayScript = preload("res://scripts/presentation/input_display.gd")
 const ComicVisualTuningScript = preload(
 	"res://scripts/presentation/comic_visual_tuning.gd"
 )
@@ -135,6 +136,7 @@ var wall_detected: bool = false
 var detected_wall_candidate: Dictionary = {}
 
 var telemetry_label: Label
+var input_display  # InputDisplayScript; untyped so its custom methods compile.
 var telemetry_log_elapsed: float = 0.0
 var telemetry_tick_index: int = 0
 var telemetry_tick_steering_delta := Vector3.ZERO
@@ -241,6 +243,9 @@ func _input(event):
 		elif event.is_action_pressed("toggle_help"):
 			help_expanded = not help_expanded
 			update_help_text()
+		elif event.is_action_pressed("input_display_toggle"):
+			if input_display != null:
+				input_display.visible = not input_display.visible
 		elif event.is_action_pressed("camera_reset"):
 			camera_orbit_offset = 0.0
 			camera_pitch_offset = 0.0
@@ -2524,6 +2529,9 @@ func create_crosshair():
 	web_target_indicator.size = Vector2(8.0, 8.0)
 	web_target_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	canvas.add_child(web_target_indicator)
+	input_display = InputDisplayScript.new()
+	input_display.name = "InputDisplay"
+	canvas.add_child(input_display)
 	add_child(canvas)
 
 func update_help_text():
@@ -2554,7 +2562,7 @@ func get_controls_text() -> String:
 		+ "SWING  E: speed boost | Space: climb web | F: web to nearby wall | walls grab automatically\n"
 		+ "FIGHT  E: punch combo | C: launcher kick (then Space to follow) / air: dive kick | Shift: dodge\n"
 		+ "WEB FIGHT  V: web shot (web downed thugs) | V+E: yank & bash | V+C: yank & kick | V+F: web dive | V+S: yank & toss | F: grab & throw\n"
-		+ "Mouse wheel: orbit camera | R: reset | Esc: pause | F3: telemetry | F4: visual mode | F5: swing solver | F6: shadows | H: hide"
+		+ "Mouse wheel: orbit camera | R: reset | Esc: pause | F3: telemetry | F4: visual mode | F5: swing solver | F6: shadows | F7: input display | H: hide"
 	)
 
 func create_web_anchor_marker():
