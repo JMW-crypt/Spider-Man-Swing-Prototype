@@ -37,7 +37,7 @@ func _run_tests() -> void:
 		_fail("Imported skeleton contains the right-hand attachment bone")
 		return
 	var character_mesh: MeshInstance3D = (
-		presentation.character_root.find_child("Ch44", true, false) as MeshInstance3D
+		presentation.character_root.find_child(Presentation.BODY_MESH_NAME, true, false) as MeshInstance3D
 	)
 	if (
 		character_mesh == null

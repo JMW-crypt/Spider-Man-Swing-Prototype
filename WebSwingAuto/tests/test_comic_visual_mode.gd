@@ -47,7 +47,7 @@ func _run_tests() -> void:
 			return
 	var character_mesh := (
 		world.mixamo_hero_presentation.character_root.find_child(
-			"Ch44",
+			"HeroBody",
 			true,
 			false
 		) as MeshInstance3D

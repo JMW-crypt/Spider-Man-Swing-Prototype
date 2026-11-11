@@ -1,7 +1,10 @@
 ﻿class_name MixamoHeroPresentation
 extends Node3D
 
-const CHARACTER_SCENE_PATH := "res://local_reference/Character/Ch44_nonPBR.fbx"
+const CHARACTER_SCENE_PATH := "res://local_reference/Character/mixamo/spiderman_for_mixamo.fbx"
+# The body mesh is renamed to this on load so code and tests don't depend on
+# whatever the imported model called it ("Ch44", "unamed", ...).
+const BODY_MESH_NAME := "HeroBody"
 const ANIMATION_ROOT_PATH := "res://local_reference/Animations/ActionAdventure/"
 const DOUBLE_JUMP_FLIP_ANIMATION_PATH := (
 	"res://local_reference/Animations/Extra/RunningForwardFlip.fbx"
@@ -176,6 +179,9 @@ func initialize() -> bool:
 		return false
 
 	character_animation_player.root_node = NodePath("..")
+	var body_meshes := character_skeleton.find_children("*", "MeshInstance3D", true, false)
+	if not body_meshes.is_empty():
+		body_meshes[0].name = BODY_MESH_NAME
 	if SUIT_ENABLED:
 		_apply_suit()
 	if not _build_retargeted_animation_library():
