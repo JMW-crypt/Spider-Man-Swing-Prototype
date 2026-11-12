@@ -507,7 +507,73 @@ func _ensure_outline_instance(source_mesh: MeshInstance3D) -> void:
 	source_mesh.get_parent().add_child(outline_instance)
 	comic_outline_instances.append(outline_instance)
 
+# Building the library (retargeting + retiming ~40 clips) took ~2.6 s of every
+# startup. The finished library is cached in user:// and reused while the
+# presentation script, the engine version and every source clip are unchanged.
+const ANIMATION_CACHE_PATH := "user://anim_cache/hero_animations.res"
+const FLIP_CACHE_FIELDS := [
+	"flip_animation_available", "flip_source_animation_name", "flip_source_animation_length",
+	"flip_source_loop_mode", "flip_source_skeleton_bone_count",
+	"flip_source_root_motion_track_count", "flip_source_root_rotation_track_count",
+	"flip_root_motion_tracks_removed",
+]
+var use_animation_cache := true
+var animation_cache_hit := false
+
+func _animation_cache_key() -> String:
+	var parts: PackedStringArray = [Engine.get_version_info()["string"], CHARACTER_SCENE_PATH]
+	var script_path: String = get_script().resource_path
+	parts.append(FileAccess.get_file_as_string(script_path).md5_text())
+	var sources: PackedStringArray = [DOUBLE_JUMP_FLIP_ANIMATION_PATH]
+	for animation_name in ANIMATION_SOURCES:
+		sources.append(ANIMATION_ROOT_PATH + ANIMATION_SOURCES[animation_name])
+	for clip_name in SUPERHERO_SOURCES:
+		sources.append(SUPERHERO_ANIMATION_PATH + String(SUPERHERO_SOURCES[clip_name][0]))
+	for clip_name in PIPELINE_SOURCES:
+		sources.append(PIPELINE_ROOT + String(PIPELINE_SOURCES[clip_name][0]))
+	for source in sources:
+		var stamp := "missing"
+		if FileAccess.file_exists(source):
+			stamp = "%d" % FileAccess.get_modified_time(source)
+		parts.append("%s=%s" % [source, stamp])
+	return "|".join(parts).md5_text()
+
+func _load_cached_animation_library(key: String) -> bool:
+	if not use_animation_cache or not ResourceLoader.exists(ANIMATION_CACHE_PATH):
+		return false
+	var cached = ResourceLoader.load(ANIMATION_CACHE_PATH, "AnimationLibrary", ResourceLoader.CACHE_MODE_IGNORE)
+	if not (cached is AnimationLibrary) or String(cached.get_meta("cache_key", "")) != key:
+		return false
+	if character_animation_player.add_animation_library(ANIMATION_LIBRARY_NAME, cached) != OK:
+		return false
+	superhero_clips.clear()
+	for clip_name in cached.get_meta("superhero_clips", []):
+		superhero_clips[clip_name] = true
+	var flip_info: Dictionary = cached.get_meta("flip_info", {})
+	for field in FLIP_CACHE_FIELDS:
+		if flip_info.has(field):
+			set(field, flip_info[field])
+	animation_cache_hit = true
+	return true
+
+func _save_animation_cache(animation_library: AnimationLibrary, key: String) -> void:
+	if not use_animation_cache:
+		return
+	var flip_info := {}
+	for field in FLIP_CACHE_FIELDS:
+		flip_info[field] = get(field)
+	animation_library.set_meta("cache_key", key)
+	animation_library.set_meta("superhero_clips", superhero_clips.keys())
+	animation_library.set_meta("flip_info", flip_info)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(ANIMATION_CACHE_PATH.get_base_dir()))
+	var error := ResourceSaver.save(animation_library, ANIMATION_CACHE_PATH, ResourceSaver.FLAG_COMPRESS)
+	if error != OK:
+		push_warning("Could not cache the hero animations (error %d); they'll be rebuilt next launch." % error)
+
 func _build_retargeted_animation_library() -> bool:
+	var cache_key := _animation_cache_key()
+	if _load_cached_animation_library(cache_key):
+		return true
 	var animation_library := AnimationLibrary.new()
 	for animation_name in ANIMATION_SOURCES:
 		var source_path: String = ANIMATION_ROOT_PATH + ANIMATION_SOURCES[animation_name]
@@ -567,6 +633,7 @@ func _build_retargeted_animation_library() -> bool:
 			)
 			animation_library.remove_animation(base_name)
 			animation_library.add_animation(base_name, retimed)
+	_save_animation_cache(animation_library, cache_key)
 	return true
 
 static func _retime_clip(animation: Animation, setting: Array) -> Animation:
