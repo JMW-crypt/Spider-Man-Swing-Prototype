@@ -4,8 +4,9 @@ extends Node
 # the frame gets to the screen.
 #
 #   F11 / Alt+Enter  fullscreen on/off
-#   F8               3D render resolution: AUTO -> 100% -> 85% -> 75% -> 60% -> 50%
+#   F8               3D render resolution: AUTO (<=85%) -> 100% -> 85% -> 75% -> 60% -> 50%
 #   F9               TV safe-area margin (for TVs that crop the picture edges)
+#   Pause menu       3D resolution and FPS cap (60 / 30 / unlimited)
 #
 # The HUD is laid out for 1280x720; project.godot's canvas_items stretch scales it
 # up crisply on a 1080p/4K screen. 3D is the expensive part on the Iris Plus, so
@@ -16,12 +17,20 @@ extends Node
 
 const CONFIG_PATH := "user://display.cfg"
 const AUTO_TARGET_HEIGHT := 720.0
+# AUTO never renders 3D above 85%: in the 720p laptop window that measured +7%
+# average FPS and +15% on 1% lows for a barely visible softening. 1.0 restores
+# native 3D at 720p.
+const AUTO_MAX_SCALE := 0.85
+# FPS cap options (0 = unlimited). 60 keeps the laptop from running hot and
+# throttling; vsync still applies on top.
+const FPS_CAP_STEPS: Array[int] = [60, 30, 0]
 const SCALE_STEPS: Array[float] = [0.0, 1.0, 0.85, 0.75, 0.6, 0.5]  # 0 = AUTO
 const SAFE_MARGIN := 0.04
 
 var fullscreen := false
 var render_scale := 0.0          # 0 = AUTO
 var safe_area := false
+var fps_cap := 60
 var config_path := CONFIG_PATH   # tests point this somewhere disposable
 var save_enabled := true
 
@@ -100,6 +109,20 @@ func apply_all() -> void:
 	apply_window_mode()
 	apply_render_scale()
 	apply_safe_area()
+	apply_fps_cap()
+
+func cycle_fps_cap() -> void:
+	var index: int = FPS_CAP_STEPS.find(fps_cap)
+	fps_cap = FPS_CAP_STEPS[(index + 1) % FPS_CAP_STEPS.size()]
+	apply_fps_cap()
+	save_config()
+	show_toast("FPS CAP %s" % describe_fps_cap())
+
+func apply_fps_cap() -> void:
+	Engine.max_fps = fps_cap
+
+func describe_fps_cap() -> String:
+	return "UNLIMITED" if fps_cap <= 0 else str(fps_cap)
 
 func apply_window_mode() -> void:
 	if DisplayServer.get_name() == "headless":
@@ -111,8 +134,8 @@ static func effective_scale(setting: float, window_height: float) -> float:
 	if setting > 0.0:
 		return clampf(setting, 0.5, 1.0)
 	if window_height <= 0.0:
-		return 1.0
-	return clampf(AUTO_TARGET_HEIGHT / window_height, 0.5, 1.0)
+		return AUTO_MAX_SCALE
+	return clampf(AUTO_TARGET_HEIGHT / window_height, 0.5, AUTO_MAX_SCALE)
 
 func apply_render_scale() -> void:
 	var viewport := get_viewport()
@@ -160,6 +183,9 @@ func load_config() -> void:
 	if not SCALE_STEPS.has(render_scale):
 		render_scale = 0.0
 	safe_area = bool(config.get_value("display", "safe_area", safe_area))
+	fps_cap = int(config.get_value("display", "fps_cap", fps_cap))
+	if not FPS_CAP_STEPS.has(fps_cap):
+		fps_cap = 60
 
 func save_config() -> void:
 	if not save_enabled:
@@ -168,4 +194,5 @@ func save_config() -> void:
 	config.set_value("display", "fullscreen", fullscreen)
 	config.set_value("display", "render_scale", render_scale)
 	config.set_value("display", "safe_area", safe_area)
+	config.set_value("display", "fps_cap", fps_cap)
 	config.save(config_path)

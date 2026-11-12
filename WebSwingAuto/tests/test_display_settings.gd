@@ -25,8 +25,8 @@ func _run_tests() -> void:
 	if not is_equal_approx(DisplaySettingsScript.effective_scale(0.0, 2160.0), 0.5):
 		_fail("AUTO never drops below 50% (4K)")
 		return
-	if not is_equal_approx(DisplaySettingsScript.effective_scale(0.0, 720.0), 1.0):
-		_fail("AUTO is native at 720p")
+	if not is_equal_approx(DisplaySettingsScript.effective_scale(0.0, 720.0), DisplaySettingsScript.AUTO_MAX_SCALE):
+		_fail("AUTO caps 3D at AUTO_MAX_SCALE (85%) in a 720p window")
 		return
 	if not is_equal_approx(DisplaySettingsScript.effective_scale(0.75, 1080.0), 0.75):
 		_fail("Manual render scale is respected")
@@ -43,12 +43,16 @@ func _run_tests() -> void:
 	settings.fullscreen = true
 	settings.render_scale = 0.75
 	settings.safe_area = true
+	settings.fps_cap = 30
 	settings.save_config()
 	var reloaded = DisplaySettingsScript.new()
 	reloaded.config_path = path
 	reloaded.load_config()
 	if not reloaded.fullscreen or not is_equal_approx(reloaded.render_scale, 0.75) or not reloaded.safe_area:
 		_fail("Display settings save and reload")
+		return
+	if reloaded.fps_cap != 30:
+		_fail("FPS cap saves and reloads")
 		return
 	settings.free()
 	reloaded.free()
@@ -69,6 +73,25 @@ func _run_tests() -> void:
 		return
 	if not is_equal_approx(root.scaling_3d_scale, 1.0):
 		_fail("Render scale is applied to the viewport")
+		return
+	var fresh = DisplaySettingsScript.new()
+	if fresh.fps_cap != 60:
+		_fail("FPS cap defaults to 60")
+		return
+	fresh.free()
+	# The live node may have loaded a saved cap from user://display.cfg.
+	display.fps_cap = 60
+	display.apply_fps_cap()
+	if Engine.max_fps != 60:
+		_fail("FPS cap is applied to the engine")
+		return
+	display.cycle_fps_cap()
+	if display.fps_cap != 30 or Engine.max_fps != 30:
+		_fail("FPS cap cycles 60 -> 30")
+		return
+	display.cycle_fps_cap()
+	if display.fps_cap != 0 or Engine.max_fps != 0:
+		_fail("FPS cap cycles 30 -> unlimited")
 		return
 	display.set_safe_area(true)
 	var interface := world.get_node("Interface") as CanvasLayer

@@ -213,6 +213,7 @@ func _ready():
 	add_child(pause_menu)
 	display_settings = DisplaySettingsScript.new()
 	add_child(display_settings)
+	pause_menu.display_settings = display_settings
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	add_child(ShaderWarmupScript.new(self))
 	var user_args := OS.get_cmdline_user_args()

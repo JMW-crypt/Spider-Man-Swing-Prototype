@@ -313,6 +313,16 @@ func _memory_sample() -> Dictionary:
 		"resources": int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)),
 	}
 
+func _remove_logger() -> void:
+	# The engine logs at shutdown (after scripts are torn down); a GDScript logger
+	# still registered then can crash the process on exit.
+	if logger != null and OS.has_method("remove_logger"):
+		OS.remove_logger(logger)
+		logger = null
+
+func _exit_tree() -> void:
+	_remove_logger()
+
 func _finish() -> void:
 	finished = true
 	_release_all()
