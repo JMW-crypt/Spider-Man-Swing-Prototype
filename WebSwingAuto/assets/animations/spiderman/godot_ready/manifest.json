@@ -3,14 +3,38 @@
 		{
 			"animations": [
 				{
-					"animation": "spiderman__selftest_running_loop",
-					"frames_at_30fps": 21,
-					"length_s": 0.7,
+					"animation": "spiderman_base_rig",
+					"frames_at_30fps": 1,
+					"length_s": 0.033,
+					"tracks": 47
+				}
+			],
+			"bones_renamed": 52,
+			"clip": "base_rig",
+			"hips_horizontal_travel_hip_heights": 0.0,
+			"humanoid_bones_missing": [
+				"Root",
+				"LeftEye",
+				"RightEye",
+				"Jaw"
+			],
+			"humanoid_bones_present": 52,
+			"loop": false,
+			"output": "spiderman_base_rig.glb",
+			"source": "raw_mixamo/spiderman_base_rig.fbx"
+		},
+		{
+			"animations": [
+				{
+					"animation": "spiderman_crouched_idle_loop",
+					"frames_at_30fps": 75,
+					"length_s": 2.5,
 					"tracks": 43
 				}
 			],
 			"bones_renamed": 52,
-			"clip": "_selftest_running",
+			"clip": "crouched_idle",
+			"hips_horizontal_travel_hip_heights": 0.01,
 			"humanoid_bones_missing": [
 				"Root",
 				"LeftEye",
@@ -19,8 +43,100 @@
 			],
 			"humanoid_bones_present": 52,
 			"loop": true,
-			"output": "spiderman__selftest_running.glb",
-			"source": "custom_fbx/_selftest_running.fbx"
+			"output": "spiderman_crouched_idle.glb",
+			"source": "raw_mixamo/spiderman_crouched_idle.fbx"
+		},
+		{
+			"animations": [
+				{
+					"animation": "spiderman_jog_loop",
+					"frames_at_30fps": 77,
+					"length_s": 2.55,
+					"tracks": 53
+				}
+			],
+			"bones_renamed": 52,
+			"clip": "jog",
+			"hips_horizontal_travel_hip_heights": 0.08,
+			"humanoid_bones_missing": [
+				"Root",
+				"LeftEye",
+				"RightEye",
+				"Jaw"
+			],
+			"humanoid_bones_present": 52,
+			"loop": true,
+			"output": "spiderman_jog.glb",
+			"source": "raw_mixamo/spiderman_jog.fbx"
+		},
+		{
+			"animations": [
+				{
+					"animation": "spiderman_ninja_idle_loop",
+					"frames_at_30fps": 100,
+					"length_s": 3.333,
+					"tracks": 53
+				}
+			],
+			"bones_renamed": 52,
+			"clip": "ninja_idle",
+			"hips_horizontal_travel_hip_heights": 0.03,
+			"humanoid_bones_missing": [
+				"Root",
+				"LeftEye",
+				"RightEye",
+				"Jaw"
+			],
+			"humanoid_bones_present": 52,
+			"loop": true,
+			"output": "spiderman_ninja_idle.glb",
+			"source": "raw_mixamo/spiderman_ninja_idle.fbx"
+		},
+		{
+			"animations": [
+				{
+					"animation": "spiderman_ninja_run_loop",
+					"frames_at_30fps": 19,
+					"length_s": 0.633,
+					"tracks": 53
+				}
+			],
+			"bones_renamed": 52,
+			"clip": "ninja_run",
+			"hips_horizontal_travel_hip_heights": 0.08,
+			"humanoid_bones_missing": [
+				"Root",
+				"LeftEye",
+				"RightEye",
+				"Jaw"
+			],
+			"humanoid_bones_present": 52,
+			"loop": true,
+			"output": "spiderman_ninja_run.glb",
+			"source": "raw_mixamo/spiderman_ninja_run.fbx"
+		},
+		{
+			"animations": [
+				{
+					"animation": "spiderman_skid_stop",
+					"frames_at_30fps": 27,
+					"length_s": 0.9,
+					"tracks": 43
+				}
+			],
+			"bones_renamed": 52,
+			"clip": "skid_stop",
+			"hips_horizontal_travel_hip_heights": 0.93,
+			"humanoid_bones_missing": [
+				"Root",
+				"LeftEye",
+				"RightEye",
+				"Jaw"
+			],
+			"humanoid_bones_present": 52,
+			"loop": false,
+			"output": "spiderman_skid_stop.glb",
+			"source": "raw_mixamo/spiderman_skid_stop.fbx"
 		}
 	],
 	"generated_by": "convert_spiderman_animations.gd"

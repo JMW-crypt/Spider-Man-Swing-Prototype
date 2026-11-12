@@ -122,7 +122,7 @@ func verify_output(path: String) -> Dictionary:
 	if doc.append_from_file(ProjectSettings.globalize_path(path), state) != OK:
 		return {"ok": false, "error": "cannot reload"}
 	var scene: Node = doc.generate_scene(state)
-	var result := {"ok": true, "error": "", "present": 0, "missing": []}
+	var result := {"ok": true, "error": "", "present": 0, "missing": [], "hips_travel_m": 0.0}
 	var skeletons: Array = scene.find_children("*", "Skeleton3D", true, false)
 	if skeletons.is_empty():
 		scene.free()
@@ -151,6 +151,16 @@ func verify_output(path: String) -> Dictionary:
 				if colon >= 0 and sk.find_bone(track_path.substr(colon + 1)) < 0:
 					result["ok"] = false
 					result["error"] = "track points at unknown bone " + track_path
+				# Horizontal hips travel: ~0 for in-place clips, metres of travel otherwise.
+				if track_path.ends_with(":Hips") and anim.track_get_type(t) == Animation.TYPE_POSITION_3D and anim.track_get_key_count(t) > 1:
+					var first: Vector3 = anim.track_get_key_value(t, 0)
+					var travel := 0.0
+					for k in range(anim.track_get_key_count(t)):
+						var v: Vector3 = anim.track_get_key_value(t, k)
+						travel = maxf(travel, Vector2(v.x - first.x, v.z - first.z).length())
+					# Expressed in hip heights so it doesn't depend on the rig's unit scale
+					# (~1 hip height is roughly 1 m for an adult rig).
+					result["hips_travel_m"] = snappedf(travel / maxf(absf(first.y), 0.000001), 0.01)
 	scene.free()
 	return result
 
@@ -260,6 +270,7 @@ func convert_file(path: String, folder: String) -> void:
 		"clip": clip, "source": folder + "/" + file_name, "output": out_path.get_file(),
 		"loop": loops, "bones_renamed": renamed.size(), "animations": clips,
 		"humanoid_bones_present": check["present"], "humanoid_bones_missing": check["missing"],
+		"hips_horizontal_travel_hip_heights": check["hips_travel_m"],
 	})
 	print("  %s -> %s  (%s, %d bones renamed, %d animation(s))" % [
 		file_name, out_path.get_file(), "loop" if loops else "one-shot", renamed.size(), clips.size()
