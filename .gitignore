@@ -7,3 +7,11 @@ checks_log.txt
 
 EVOLVE/
 .godot/
+
+# Animation pipeline binaries (sources and outputs stay local, like local_reference/)
+WebSwingAuto/assets/animations/spiderman/**/*.fbx
+WebSwingAuto/assets/animations/spiderman/**/*.glb
+WebSwingAuto/assets/animations/spiderman/**/*.glb.import
+WebSwingAuto/assets/animations/spiderman/**/*.casc
+WebSwingAuto/assets/animations/spiderman/godot_ready/*.png
+WebSwingAuto/assets/animations/spiderman/godot_ready/*.png.import

@@ -1,0 +1,27 @@
+{
+	"clips": [
+		{
+			"animations": [
+				{
+					"animation": "spiderman__selftest_running_loop",
+					"frames_at_30fps": 21,
+					"length_s": 0.7,
+					"tracks": 43
+				}
+			],
+			"bones_renamed": 52,
+			"clip": "_selftest_running",
+			"humanoid_bones_missing": [
+				"Root",
+				"LeftEye",
+				"RightEye",
+				"Jaw"
+			],
+			"humanoid_bones_present": 52,
+			"loop": true,
+			"output": "spiderman__selftest_running.glb",
+			"source": "custom_fbx/_selftest_running.fbx"
+		}
+	],
+	"generated_by": "convert_spiderman_animations.gd"
+}
