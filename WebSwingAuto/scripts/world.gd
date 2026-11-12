@@ -26,6 +26,7 @@ const CrimeSpawnerScript = preload("res://scripts/combat/crime_spawner.gd")
 const SPEED_LINES_SHADER = preload("res://shaders/speed_lines.gdshader")
 const PauseMenuScript = preload("res://scripts/presentation/pause_menu.gd")
 const InputDisplayScript = preload("res://scripts/presentation/input_display.gd")
+const DisplaySettingsScript = preload("res://scripts/presentation/display_settings.gd")
 const ComicVisualTuningScript = preload(
 	"res://scripts/presentation/comic_visual_tuning.gd"
 )
@@ -137,6 +138,7 @@ var detected_wall_candidate: Dictionary = {}
 
 var telemetry_label: Label
 var input_display  # InputDisplayScript; untyped so its custom methods compile.
+var display_settings  # DisplaySettingsScript; untyped so its custom methods compile.
 # True on the tick Circle is pressed in a fight (not swinging, not on a wall):
 # combat turns it into a web shot instead of wall traversal.
 var circle_web_shot := false
@@ -200,6 +202,8 @@ func _ready():
 	pause_menu.name = "PauseMenu"
 	pause_menu.controls_provider = get_controls_text
 	add_child(pause_menu)
+	display_settings = DisplaySettingsScript.new()
+	add_child(display_settings)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 func _input(event):
@@ -2582,7 +2586,9 @@ func get_controls_text() -> String:
 		+ "SWING  E: speed boost | Space: climb web | F: web to nearby wall | walls grab automatically\n"
 		+ "FIGHT  E: punch combo | C: launcher kick (then Space to follow) / air: dive kick | Shift: dodge\n"
 		+ "WEB FIGHT  V (or F in a fight): web shot (web downed thugs) | V+E: yank & bash | V+C: yank & kick | V+F: web dive | V+S: yank & toss | G: grab, G again to throw\n"
-		+ "Mouse wheel: orbit camera | R: reset | Esc: pause | F3: telemetry | F4: visual mode | F5: swing solver | F6: shadows | F7: input display | H: hide"
+		+ "Mouse wheel: orbit camera | R: reset | Esc: pause | F3: telemetry | F4: visual mode | F5: swing solver | F6: shadows | F7: input display | H: hide
+"
+		+ "SCREEN  F11: fullscreen | F8: 3D render resolution | F9: TV safe area"
 	)
 
 func create_web_anchor_marker():
