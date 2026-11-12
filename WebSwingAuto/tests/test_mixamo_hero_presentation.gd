@@ -140,7 +140,7 @@ func _run_tests() -> void:
 		)
 	for animation_name in animation_library.get_animation_list():
 		var animation: Animation = animation_library.get_animation(animation_name)
-		if String(animation_name).begins_with("sh_"):
+		if String(animation_name).begins_with("sh_") or String(animation_name).begins_with("pipe_"):
 			if not _superhero_clip_is_in_place(animation):
 				_fail("Superhero clip %s still drifts horizontally" % animation_name)
 				return

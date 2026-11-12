@@ -71,6 +71,26 @@ const CLIP_RETIME := {
 	"sh_knee_combo": ["motion", 1.0],
 	"sh_getting_thrown": ["motion", 1.2],
 }
+# Clips from the animation pipeline (assets/animations/spiderman/godot_ready/).
+# Bones there use Godot humanoid names; they're mapped back to this rig's Mixamo
+# names at load. Missing files are skipped and the older clips stay in use.
+const PIPELINE_ROOT := "res://assets/animations/spiderman/godot_ready/"
+const PipelineConverterScript = preload("res://tools/animation_pipeline/convert_spiderman_animations.gd")
+const PIPELINE_SOURCES := {
+	# clip name: [file, loops, speed]
+	"pipe_ninja_idle": ["spiderman_ninja_idle.glb", true, 1.0],
+	"pipe_crouched_idle": ["spiderman_crouched_idle.glb", true, 1.0],
+	"pipe_jog": ["spiderman_jog.glb", true, 1.0],
+	"pipe_ninja_run": ["spiderman_ninja_run.glb", true, 1.0],
+	"pipe_skid_stop": ["spiderman_skid_stop.glb", false, 1.3],
+}
+const SKID_STOP_STATE := "skid_stop"
+const CROUCH_IDLE_STATE := "crouch_idle"
+# Skid when running at least this fast and the body has nearly stopped.
+const SKID_MIN_SPEED := 9.0
+const SKID_STOP_SPEED := 2.5
+# Drop into the crouched idle after standing still this long.
+const CROUCH_IDLE_DELAY := 4.0
 const BASE_RETIME := {
 	"landing": ["none", 1.6],
 }
@@ -147,6 +167,8 @@ var visual_rotation := Quaternion.IDENTITY
 var crawl_roll := 0.0
 var action_hold := 0.0
 var ledge_vault_requested := false
+var previous_ground_speed := 0.0
+var idle_time := 0.0
 
 func initialize() -> bool:
 	var character_scene := ResourceLoader.load(CHARACTER_SCENE_PATH) as PackedScene
@@ -536,6 +558,7 @@ func _build_retargeted_animation_library() -> bool:
 		return false
 	_load_double_jump_flip_animation(animation_library)
 	_load_superhero_animations(animation_library)
+	_load_pipeline_animations(animation_library)
 	for base_name in BASE_RETIME:
 		if animation_library.has_animation(base_name):
 			var retimed: Animation = _retime_clip(
@@ -641,6 +664,54 @@ static func _takeoff_time(animation: Animation) -> float:
 			t += step
 		return best_time
 	return 0.0
+
+func _load_pipeline_animations(animation_library: AnimationLibrary) -> void:
+	# Node path of the skeleton as the existing clips address it ("Skeleton3D:...").
+	var skeleton_prefix := ""
+	if animation_library.has_animation("idle"):
+		var idle_animation: Animation = animation_library.get_animation("idle")
+		for t in range(idle_animation.get_track_count()):
+			var existing := String(idle_animation.track_get_path(t))
+			var colon := existing.rfind(":")
+			if colon > 0:
+				skeleton_prefix = existing.substr(0, colon)
+				break
+	var humanoid_to_mixamo := {}
+	for mixamo_name in PipelineConverterScript.MIXAMO_TO_HUMANOID:
+		humanoid_to_mixamo[PipelineConverterScript.MIXAMO_TO_HUMANOID[mixamo_name]] = "mixamorig_" + String(mixamo_name)
+	for clip_name in PIPELINE_SOURCES:
+		var entry: Array = PIPELINE_SOURCES[clip_name]
+		var source_path: String = PIPELINE_ROOT + String(entry[0])
+		if not ResourceLoader.exists(source_path):
+			continue
+		var source_scene := ResourceLoader.load(source_path) as PackedScene
+		if source_scene == null:
+			push_warning("Could not import pipeline clip: " + source_path)
+			continue
+		var source_root := source_scene.instantiate()
+		var source_player := source_root.find_child("AnimationPlayer", true, false) as AnimationPlayer
+		if source_player == null or source_player.get_animation_list().is_empty():
+			source_root.free()
+			push_warning("Pipeline clip has no animation: " + source_path)
+			continue
+		var animation := source_player.get_animation(source_player.get_animation_list()[0]).duplicate(true) as Animation
+		source_root.free()
+		for t in range(animation.get_track_count()):
+			var track_path := String(animation.track_get_path(t))
+			var colon := track_path.rfind(":")
+			if colon < 0:
+				continue
+			var bone := track_path.substr(colon + 1)
+			var node_path := skeleton_prefix if skeleton_prefix != "" else track_path.substr(0, colon)
+			animation.track_set_path(t, NodePath(node_path + ":" + String(humanoid_to_mixamo.get(bone, bone))))
+		if not _animation_tracks_match_skeleton(animation, source_path, false):
+			continue
+		_flatten_root_motion(animation)
+		animation.loop_mode = Animation.LOOP_LINEAR if bool(entry[1]) else Animation.LOOP_NONE
+		if not is_equal_approx(float(entry[2]), 1.0):
+			animation = _retime_clip(animation, ["none", float(entry[2])])
+		if animation_library.add_animation(clip_name, animation) == OK:
+			superhero_clips[clip_name] = true
 
 func _load_superhero_animations(animation_library: AnimationLibrary) -> void:
 	for clip_name in SUPERHERO_SOURCES:
@@ -876,20 +947,24 @@ func _create_animation_tree() -> void:
 	var state_machine := AnimationNodeStateMachine.new()
 	state_machine.add_node(
 		"idle",
-		_animation_node("mixamo/idle"),
+		_animation_node(_clip_or("pipe_ninja_idle", "mixamo/idle")),
 		Vector2(0.0, 0.0)
 	)
 	var locomotion := AnimationNodeBlendSpace1D.new()
 	locomotion.min_space = 0.0
 	locomotion.max_space = 1.0
-	locomotion.add_blend_point(_animation_node("mixamo/walk"), 0.0, -1, "walk")
-	locomotion.add_blend_point(_animation_node("mixamo/run"), 1.0, -1, "run")
+	locomotion.add_blend_point(_animation_node(_clip_or("pipe_jog", "mixamo/walk")), 0.0, -1, "walk")
+	locomotion.add_blend_point(_animation_node(_clip_or("pipe_ninja_run", "mixamo/run")), 1.0, -1, "run")
 	state_machine.add_node("run", locomotion, Vector2(1.0, 0.0))
 	state_machine.add_node(
 		"sprint",
-		_scaled_animation_node("mixamo/run"),
+		_scaled_animation_node(_clip_or("pipe_ninja_run", "mixamo/run")),
 		Vector2(1.0, -1.0)
 	)
+	if superhero_clips.has("pipe_skid_stop"):
+		state_machine.add_node(SKID_STOP_STATE, _animation_node("mixamo/pipe_skid_stop"), Vector2(1.0, 1.0))
+	if superhero_clips.has("pipe_crouched_idle"):
+		state_machine.add_node(CROUCH_IDLE_STATE, _animation_node("mixamo/pipe_crouched_idle"), Vector2(0.0, -1.0))
 	state_machine.add_node(
 		"jump",
 		_animation_node(_clip_or("sh_jump", "mixamo/jump")),
@@ -1001,6 +1076,9 @@ func _create_animation_tree() -> void:
 		traversal_states.append(ACTION_STATE)
 	if state_machine.has_node(LEDGE_VAULT_STATE):
 		traversal_states.append(LEDGE_VAULT_STATE)
+	for extra_state in [SKID_STOP_STATE, CROUCH_IDLE_STATE]:
+		if state_machine.has_node(extra_state):
+			traversal_states.append(extra_state)
 	for from_state in traversal_states:
 		for to_state in traversal_states:
 			if from_state != to_state:
@@ -1127,6 +1205,35 @@ func update_presentation(
 		target_state = "sprint"
 	elif horizontal_speed > 0.4:
 		target_state = "run"
+	# Presentation-only extras on the ground: a skid when a fast run stops dead,
+	# and a crouched idle after standing still for a while.
+	if on_floor and not web_attached and not wall_traversal_active and target_state in ["idle", "run"]:
+		if has_state(SKID_STOP_STATE):
+			if (
+				previous_ground_speed >= SKID_MIN_SPEED
+				and horizontal_speed <= SKID_STOP_SPEED
+				and current_state in ["run", "sprint"]
+			):
+				target_state = SKID_STOP_STATE
+				previous_ground_speed = 0.0
+			elif current_state == SKID_STOP_STATE and horizontal_speed < 4.0 and (
+				state_playback.get_current_play_position() < state_playback.get_current_length()
+			):
+				target_state = SKID_STOP_STATE
+		if target_state == "idle":
+			idle_time += delta
+			if idle_time >= CROUCH_IDLE_DELAY and has_state(CROUCH_IDLE_STATE):
+				target_state = CROUCH_IDLE_STATE
+		else:
+			idle_time = 0.0
+	else:
+		idle_time = 0.0
+	# Recent peak ground speed (decays ~20 m/s per second) so a stop that takes a few
+	# frames to bleed off speed still reads as "was running fast".
+	if on_floor:
+		previous_ground_speed = maxf(previous_ground_speed - 20.0 * delta, horizontal_speed)
+	else:
+		previous_ground_speed = 0.0
 
 	if ledge_vault_requested and has_vault_state() and not web_attached and not wall_traversal_active:
 		target_state = LEDGE_VAULT_STATE
@@ -1200,6 +1307,10 @@ func update_presentation(
 # Called by the world when Spidey crests the top of a wall.
 func trigger_ledge_vault() -> void:
 	ledge_vault_requested = true
+
+func has_state(state_name: String) -> bool:
+	var root := animation_tree.tree_root as AnimationNodeStateMachine
+	return root != null and root.has_node(state_name)
 
 func has_vault_state() -> bool:
 	var root := animation_tree.tree_root as AnimationNodeStateMachine
@@ -1277,6 +1388,8 @@ func get_flip_normalized_time() -> float:
 	)
 
 func reset_presentation() -> void:
+	previous_ground_speed = 0.0
+	idle_time = 0.0
 	previous_airborne = false
 	previous_web_attached = false
 	previous_wall_active = false
