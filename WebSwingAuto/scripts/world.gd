@@ -105,6 +105,8 @@ var jumps_remaining := 2
 var camera_yaw: float = 0.0
 var camera_follow_yaw: float = 0.0
 var camera_orbit_offset: float = 0.0
+# Seconds of on-foot style (manual) camera left while swinging; see camera_swing_manual_hold.
+var camera_manual_timer: float = 0.0
 var camera_diagonal_yaw_velocity: float = 0.0
 var camera_diagonal_yaw_target_velocity: float = 0.0
 var camera_diagonal_yaw_direction: float = 0.0
@@ -1891,9 +1893,15 @@ func update_camera(delta: float):
 	if player == null or camera == null:
 		return
 	var look := Input.get_vector("camera_left", "camera_right", "camera_up", "camera_down")
+	if look.length() > 0.0:
+		camera_manual_timer = swing_tuning.camera_swing_manual_hold
+	else:
+		camera_manual_timer = maxf(camera_manual_timer - delta, 0.0)
+	# Swinging with the right stick in use (or just released): on-foot camera feel.
+	var swing_manual: bool = web_active and camera_manual_timer > 0.0
 	if absf(look.x) > 0.0:
 		camera_orbit_offset -= look.x * swing_tuning.camera_stick_yaw_speed * delta
-	elif web_active and player.velocity.length() > 4.0:
+	elif web_active and not swing_manual and player.velocity.length() > 4.0:
 		# Swinging only: let go of the stick and the camera drifts back behind
 		# the swing. On foot the yaw belongs to the right stick alone.
 		camera_orbit_offset = lerp_angle(
@@ -1941,7 +1949,7 @@ func update_camera(delta: float):
 			wall_crawl_controller.wall_normal.x,
 			wall_crawl_controller.wall_normal.z
 		)
-	elif web_active:
+	elif web_active and not swing_manual:
 		var horizontal_velocity := Vector2(player.velocity.x, player.velocity.z)
 		if horizontal_velocity.length() > 0.5:
 			camera_follow_yaw = atan2(-horizontal_velocity.x, -horizontal_velocity.y)
@@ -1989,7 +1997,7 @@ func update_camera(delta: float):
 	# USM's swing camera trails gently behind instead of snapping to every arc.
 	var yaw_smoothing: float = (
 		swing_tuning.camera_swing_yaw_smoothing
-		if web_active
+		if web_active and not swing_manual
 		else swing_tuning.camera_yaw_follow_smoothing
 	)
 	var yaw_blend := 1.0 - exp(-yaw_smoothing * delta)

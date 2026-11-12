@@ -52,6 +52,21 @@ func _run_tests() -> void:
 			if bone != "" and not bone in ["position", "rotation", "scale"] and presentation.character_skeleton.find_bone(bone) < 0:
 				_fail("Pipeline clip %s targets only bones of the hero rig (%s)" % [clip_name, bone])
 				return
+	# Hip height must be in the rig's units: standing clips near the rest height,
+	# crouches lower but well above the floor (they used to sink to ~0).
+	var rest_y: float = presentation.character_skeleton.get_bone_rest(
+		presentation.character_skeleton.find_bone(Presentation.MIXAMO_HIPS_BONE)
+	).origin.y
+	var min_ratio := {"pipe_ninja_idle": 0.5, "pipe_crouched_idle": 0.3, "pipe_jog": 0.7, "pipe_ninja_run": 0.6, "pipe_skid_stop": 0.4}
+	for clip_name in min_ratio:
+		var anim: Animation = library.get_animation(clip_name)
+		var hips_y := -1.0
+		for t in range(anim.get_track_count()):
+			if anim.track_get_type(t) == Animation.TYPE_POSITION_3D and String(anim.track_get_path(t)).ends_with(":" + Presentation.MIXAMO_HIPS_BONE):
+				hips_y = Vector3(anim.track_get_key_value(t, 0)).y
+		if hips_y < rest_y * float(min_ratio[clip_name]) or hips_y > rest_y * 1.3:
+			_fail("%s keeps the hips above the floor in rig units (hips %.3f, rest %.3f)" % [clip_name, hips_y, rest_y])
+			return
 	var idle := state_machine.get_node("idle") as AnimationNodeAnimation
 	if idle == null or String(idle.animation) != "mixamo/pipe_ninja_idle":
 		_fail("Idle uses the ninja idle")

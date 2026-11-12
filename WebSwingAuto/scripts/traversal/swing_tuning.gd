@@ -119,6 +119,10 @@ extends Resource
 @export var camera_stick_pitch_limit: float = 0.3
 # How quickly the camera drifts back behind Spidey after you let go of the stick.
 @export var camera_recenter_speed: float = 1.2
+# While swinging, touching the right stick gives you the on-foot camera (same
+# turn rate and smoothing, no follow, no drift back) until the stick has been
+# idle this long; then the swing auto-follow takes over again.
+@export var camera_swing_manual_hold: float = 2.5
 
 @export_group("USM Camera")
 # From USM footage: the camera sits up high and looks down, about 20 degrees

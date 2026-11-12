@@ -695,7 +695,25 @@ func _load_pipeline_animations(animation_library: AnimationLibrary) -> void:
 			push_warning("Pipeline clip has no animation: " + source_path)
 			continue
 		var animation := source_player.get_animation(source_player.get_animation_list()[0]).duplicate(true) as Animation
+		# The GLB stores bone positions in the source file's units (~1/194 of this
+		# rig's), which put the hips at floor level. Rescale by the rest hip heights.
+		var position_scale := 1.0
+		var clip_skeletons: Array = source_root.find_children("*", "Skeleton3D", true, false)
+		var hero_hips: int = character_skeleton.find_bone(MIXAMO_HIPS_BONE)
+		if not clip_skeletons.is_empty() and hero_hips >= 0:
+			var clip_skeleton := clip_skeletons[0] as Skeleton3D
+			var clip_hips: int = clip_skeleton.find_bone("Hips")
+			if clip_hips >= 0:
+				var clip_height: float = absf(clip_skeleton.get_bone_rest(clip_hips).origin.y)
+				var hero_height: float = absf(character_skeleton.get_bone_rest(hero_hips).origin.y)
+				if clip_height > 0.000001 and hero_height > 0.000001:
+					position_scale = hero_height / clip_height
 		source_root.free()
+		if not is_equal_approx(position_scale, 1.0):
+			for t in range(animation.get_track_count()):
+				if animation.track_get_type(t) == Animation.TYPE_POSITION_3D:
+					for k in range(animation.track_get_key_count(t)):
+						animation.track_set_key_value(t, k, Vector3(animation.track_get_key_value(t, k)) * position_scale)
 		for t in range(animation.get_track_count()):
 			var track_path := String(animation.track_get_path(t))
 			var colon := track_path.rfind(":")
