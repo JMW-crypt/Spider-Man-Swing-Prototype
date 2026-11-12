@@ -27,6 +27,7 @@ const SPEED_LINES_SHADER = preload("res://shaders/speed_lines.gdshader")
 const PauseMenuScript = preload("res://scripts/presentation/pause_menu.gd")
 const InputDisplayScript = preload("res://scripts/presentation/input_display.gd")
 const DisplaySettingsScript = preload("res://scripts/presentation/display_settings.gd")
+const BenchmarkRunnerScript = preload("res://scripts/benchmark/benchmark_runner.gd")
 const MinimapScript = preload("res://scripts/presentation/minimap.gd")
 const ComicVisualTuningScript = preload(
 	"res://scripts/presentation/comic_visual_tuning.gd"
@@ -209,6 +210,9 @@ func _ready():
 	display_settings = DisplaySettingsScript.new()
 	add_child(display_settings)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var user_args := OS.get_cmdline_user_args()
+	if "--benchmark" in user_args or Array(user_args).any(func(a): return a.begins_with("--soak=")):
+		add_child(BenchmarkRunnerScript.new(self))
 
 func _input(event):
 	if event is InputEventJoypadButton or (

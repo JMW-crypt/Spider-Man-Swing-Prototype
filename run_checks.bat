@@ -13,3 +13,6 @@ for %%t in (test_pendulum_rope_solver test_city_layout test_combat test_controll
 echo ===== GAME RUN 600 frames >> checks_log.txt
 "%GODOT%" --headless --path WebSwingAuto --quit-after 600 >> checks_log.txt 2>&1
 echo ===== DONE >> checks_log.txt
+rem Optional, non-blocking: "run_checks.bat bench" also runs the 60 s benchmark
+rem (results go to benchmark_log.txt; never affects the checks above).
+if /i "%~1"=="bench" call run_benchmark.bat checks
