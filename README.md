@@ -45,6 +45,11 @@ Press **H** in game to show this list.
 
 **Other**
 - **Mouse wheel:** Orbit camera. **R:** Reset. **F3:** Telemetry. **F4:** Comic / plain visuals. **F7:** Controller input display (for recordings).
+- **Pause menu (Start / Esc):** 3D resolution (AUTO renders at most 85%) and FPS cap (60 / 30 / unlimited), saved between sessions.
+
+**Performance tools**
+- `run_benchmark.bat [label] [scale]` runs a scripted 60 s route (run, swing, wall crawl, fight) and appends FPS, 1% lows, hitches, draw calls and memory to `benchmark_log.txt`. `run_benchmark.bat soak 0.85 600` is a 10-minute leak check. `run_checks.bat bench` adds a benchmark after the tests.
+- The hero's animations are cached in `%APPDATA%\Godot\app_userdata\WebSwingAuto\anim_cache\`; delete that folder to force a rebuild (it also rebuilds by itself when the clips or the presentation script change).
 - **F5:** Pendulum / legacy swing physics. **F6:** Sun shadows (off by default for integrated GPUs).
 
 ## Roadmap
