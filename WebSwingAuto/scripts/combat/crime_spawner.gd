@@ -138,20 +138,25 @@ func _spawn_group(player_position: Vector3) -> void:
 			add_child(thug)
 			thug.setup(context, kind, shared, center + offset)
 			thugs.append(thug)
-		var beacon := Label3D.new()
-		beacon.text = "!"
-		beacon.font_size = 160
-		beacon.pixel_size = 0.03
-		beacon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		beacon.no_depth_test = true
-		beacon.fixed_size = false
-		beacon.modulate = Color(1.0, 0.18, 0.15)
-		beacon.outline_size = 28
-		beacon.outline_modulate = Color(0.04, 0.02, 0.08)
+		var beacon := make_beacon()
 		add_child(beacon)
 		beacon.global_position = center + Vector3(0.0, 9.0, 0.0)
 		groups.append({"center": center, "thugs": thugs, "beacon": beacon})
 		return
+
+# The red "!" over a crime scene (also drawn once by the startup shader warm-up).
+static func make_beacon() -> Label3D:
+	var beacon := Label3D.new()
+	beacon.text = "!"
+	beacon.font_size = 160
+	beacon.pixel_size = 0.03
+	beacon.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	beacon.no_depth_test = true
+	beacon.fixed_size = false
+	beacon.modulate = Color(1.0, 0.18, 0.15)
+	beacon.outline_size = 28
+	beacon.outline_modulate = Color(0.04, 0.02, 0.08)
+	return beacon
 
 func get_active_enemy_count() -> int:
 	var count := 0

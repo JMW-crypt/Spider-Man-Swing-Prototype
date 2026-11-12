@@ -28,6 +28,7 @@ const PauseMenuScript = preload("res://scripts/presentation/pause_menu.gd")
 const InputDisplayScript = preload("res://scripts/presentation/input_display.gd")
 const DisplaySettingsScript = preload("res://scripts/presentation/display_settings.gd")
 const BenchmarkRunnerScript = preload("res://scripts/benchmark/benchmark_runner.gd")
+const ShaderWarmupScript = preload("res://scripts/presentation/shader_warmup.gd")
 const MinimapScript = preload("res://scripts/presentation/minimap.gd")
 const ComicVisualTuningScript = preload(
 	"res://scripts/presentation/comic_visual_tuning.gd"
@@ -147,6 +148,9 @@ var minimap  # MinimapScript; untyped so its custom fields resolve.
 # True on the tick Circle is pressed in a fight (not swinging, not on a wall):
 # combat turns it into a web shot instead of wall traversal.
 var circle_web_shot := false
+# True while the startup loading screen (shader warm-up) is up.
+var loading := true
+var loading_seconds := 0.0
 var telemetry_log_elapsed: float = 0.0
 var telemetry_tick_index: int = 0
 var telemetry_tick_steering_delta := Vector3.ZERO
@@ -210,6 +214,7 @@ func _ready():
 	display_settings = DisplaySettingsScript.new()
 	add_child(display_settings)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	add_child(ShaderWarmupScript.new(self))
 	var user_args := OS.get_cmdline_user_args()
 	if "--benchmark" in user_args or Array(user_args).any(func(a): return a.begins_with("--soak=")):
 		add_child(BenchmarkRunnerScript.new(self))

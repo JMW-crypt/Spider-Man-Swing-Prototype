@@ -32,6 +32,8 @@ var label := "run"
 var soak_seconds := 0.0
 var render_scale := 1.0
 var uncapped := true
+var no_crime := false  # diagnostic: no street-crime spawning
+var disabled_nodes: PackedStringArray = []  # diagnostic: switch systems off by node name
 
 var tick := 0
 var loop_index := 0
@@ -72,16 +74,31 @@ func _ready() -> void:
 			render_scale = float(arg.get_slice("=", 1))
 		elif arg == "--uncapped=0":
 			uncapped = false
+		elif arg.begins_with("--trace="):
+			trace_from = int(arg.get_slice("=", 1))
+		elif arg == "--nocrime":
+			no_crime = true
+		elif arg.begins_with("--disable="):
+			disabled_nodes = arg.get_slice("=", 1).split(",")
 	_install_logger()
 	seed(BENCH_SEED)
 	if world.crime_spawner != null:
 		world.crime_spawner.rng.seed = BENCH_SEED
+		if no_crime:
+			world.crime_spawner.max_groups = 0
 	call_deferred("_apply_display")
 
 func _apply_display() -> void:
+	for node_name in disabled_nodes:
+		var node: Node = world.find_child(node_name, true, false)
+		if node != null:
+			node.process_mode = Node.PROCESS_MODE_DISABLED
+			if node is CanvasItem or node is Node3D:
+				node.visible = false
 	var viewport := get_viewport()
 	viewport.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	viewport.scaling_3d_scale = render_scale
+	RenderingServer.viewport_set_measure_render_time(viewport.get_viewport_rid(), true)
 	if uncapped:
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		Engine.max_fps = 0
@@ -105,7 +122,7 @@ func note_log(is_error: bool, text: String) -> void:
 # ------------------------------------------------------------------ route
 
 func _physics_process(_delta: float) -> void:
-	if finished:
+	if finished or world.loading:
 		return
 	if world.wall_crawl_controller.active:
 		wall_crawl_seen = true
@@ -220,7 +237,7 @@ func _cleanup_fight() -> void:
 # ------------------------------------------------------------------ measuring
 
 func _process(_delta: float) -> void:
-	if finished:
+	if finished or world.loading:
 		return
 	var now := Time.get_ticks_usec()
 	if started_usec == 0:
@@ -233,6 +250,35 @@ func _process(_delta: float) -> void:
 	if phase == "settle" and loop_index == 0:
 		return
 	frame_times.append(frame_ms)
+	process_ms_sum += Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	physics_ms_sum += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0
+	var chunk_count: int = world.city_streamer.get_loaded_chunk_count() if world.city_streamer != null else 0
+	if frame_ms > HITCH_MS and hitch_log.size() < 20:
+		hitch_log.append("hitch %.1f ms (process %.1f, physics %.1f, draws %d)  tick=%d phase=%s loop=%d chunks %d->%d web=%s thugs=%d" % [
+			frame_ms, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+			tick, phase, loop_index, last_chunk_count, chunk_count, str(world.web_active),
+			get_tree().get_nodes_in_group("combat_enemies").size()])
+		var vp_rid := get_viewport().get_viewport_rid()
+		hitch_log.append("      render cpu=%.1f ms gpu=%.1f ms (previous frame %.1f/%.1f)" % [
+			RenderingServer.viewport_get_measured_render_time_cpu(vp_rid),
+			RenderingServer.viewport_get_measured_render_time_gpu(vp_rid), last_render_cpu, last_render_gpu])
+		hitch_log.append("      state=%s anim=%s->%s speed=%.1f on_wall=%s pos=%s" % [
+			world.get_traversal_state_name(), last_anim,
+			world.mixamo_hero_presentation.get_active_animation_state() if world.mixamo_hero_presentation != null else "-",
+			world.player.velocity.length(), str(world.player.is_on_wall()), str(world.player.global_position.snapped(Vector3.ONE))])
+	last_chunk_count = chunk_count
+	if trace_from >= 0 and tick >= trace_from and tick < trace_from + 40:
+		trace_log.append("  trace tick=%d %.1f ms chunks=%d queue=%d z=%.1f anim=%s speed=%.1f render=%.1f/%.1f" % [
+			tick, frame_ms, chunk_count, world.city_streamer.build_queue.size(), world.player.global_position.z, world.mixamo_hero_presentation.get_active_animation_state(), Vector2(world.player.velocity.x, world.player.velocity.z).length(),
+			RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid()),
+			RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())])
+	last_render_cpu = RenderingServer.viewport_get_measured_render_time_cpu(get_viewport().get_viewport_rid())
+	last_render_gpu = RenderingServer.viewport_get_measured_render_time_gpu(get_viewport().get_viewport_rid())
+	render_gpu_sum += last_render_gpu
+	render_cpu_sum += last_render_cpu
+	if world.mixamo_hero_presentation != null:
+		last_anim = world.mixamo_hero_presentation.get_active_animation_state()
 	var draws := int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	var prims := int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 	var objects := int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME))
@@ -308,8 +354,11 @@ func build_report() -> String:
 	lines.append("draw_calls avg=%d max=%d  primitives avg=%d max=%d  objects max=%d" % [
 		int(draw_calls_sum / maxf(count, 1)), draw_calls_max,
 		int(primitives_sum / maxf(count, 1)), primitives_max, objects_max])
-	lines.append("video_mem max=%.0f MB  static_mem max=%.0f MB  startup(first bench frame)=%d ms" % [
-		video_mem_max / 1048576.0, static_mem_max / 1048576.0, startup_ms])
+	lines.append("per frame: render cpu avg=%.2f ms  render gpu avg=%.2f ms  (engine monitors: process %.2f, physics %.2f)" % [
+		render_cpu_sum / maxf(count, 1), render_gpu_sum / maxf(count, 1),
+		process_ms_sum / maxf(count, 1), physics_ms_sum / maxf(count, 1)])
+	lines.append("video_mem max=%.0f MB  static_mem max=%.0f MB  startup(engine+world ready)=%d ms  loading screen=%.1f s" % [
+		video_mem_max / 1048576.0, static_mem_max / 1048576.0, startup_ms, world.loading_seconds])
 	for phase in PHASES:
 		var bucket: Dictionary = phase_frames.get(phase[0], {})
 		if bucket.is_empty():
@@ -323,6 +372,10 @@ func build_report() -> String:
 			hurt += 1
 	lines.append("  route check: web attached %.1f s, wall crawl reached=%s, thugs hurt %d/%d, end pos=%s" % [
 		web_ticks / 60.0, str(wall_crawl_seen), hurt, fight_thugs.size(), str(world.player.global_position.snapped(Vector3.ONE))])
+	for entry in trace_log:
+		lines.append(entry)
+	for entry in hitch_log:
+		lines.append("  " + entry)
 	lines.append("errors=%d warnings=%d" % [errors, warnings])
 	for sample in error_samples:
 		lines.append("  log: " + sample.substr(0, 160))
@@ -334,3 +387,15 @@ func build_report() -> String:
 
 var wall_crawl_seen := false
 var web_ticks := 0
+var hitch_log: Array[String] = []
+var process_ms_sum := 0.0
+var physics_ms_sum := 0.0
+var last_chunk_count := 0
+var last_anim := ""
+var trace_from := -1  # diagnostic: --trace=TICK logs every frame for 40 ticks
+var trace_log: Array[String] = []
+var last_render_cpu := 0.0
+var last_render_gpu := 0.0
+var render_gpu_sum := 0.0
+var render_cpu_sum := 0.0
+var anim_changes: Array[String] = []
