@@ -18,15 +18,15 @@ const MAX_FOOTPRINT := 24.0
 const FOOTPRINT_JITTER := 3.0
 
 const FACADE_PALETTE: Array[Color] = [
-	Color(0.62, 0.24, 0.20),  # brick red
-	Color(0.72, 0.56, 0.38),  # sandstone
-	Color(0.30, 0.42, 0.58),  # steel blue
-	Color(0.48, 0.50, 0.56),  # concrete
-	Color(0.42, 0.32, 0.50),  # dusk purple
-	Color(0.78, 0.70, 0.54),  # cream
-	Color(0.26, 0.48, 0.46),  # teal
-	Color(0.60, 0.38, 0.44),  # rose
-	Color(0.52, 0.46, 0.30),  # olive brass
+	Color(0.62, 0.26, 0.20),  # brick red
+	Color(0.48, 0.24, 0.18),  # dark brick
+	Color(0.80, 0.72, 0.58),  # limestone
+	Color(0.66, 0.62, 0.56),  # grey stone
+	Color(0.56, 0.36, 0.26),  # brownstone
+	Color(0.86, 0.80, 0.68),  # cream
+	Color(0.55, 0.57, 0.58),  # concrete
+	Color(0.70, 0.45, 0.32),  # tan brick
+	Color(0.45, 0.50, 0.54),  # slate
 ]
 
 static func _mix(value: int) -> int:

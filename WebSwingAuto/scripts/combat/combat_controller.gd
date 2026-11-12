@@ -784,6 +784,20 @@ func _create_hud() -> void:
 	hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.position = Vector2(16.0, 12.0)
 	hud_layer.add_child(hud_root)
+	# Rounded frame behind the health bar so it reads as one gauge.
+	var health_frame := Panel.new()
+	var frame_style := StyleBoxFlat.new()
+	frame_style.bg_color = Color(0.06, 0.07, 0.16, 0.85)
+	frame_style.set_corner_radius_all(14)
+	frame_style.set_border_width_all(3)
+	frame_style.border_color = Color(0.86, 0.88, 0.95)
+	frame_style.shadow_color = Color(0.0, 0.0, 0.0, 0.35)
+	frame_style.shadow_size = 3
+	health_frame.add_theme_stylebox_override("panel", frame_style)
+	health_frame.position = Vector2(30.0, 7.0)
+	health_frame.size = Vector2(262.0, 30.0)
+	health_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud_root.add_child(health_frame)
 	var head := Panel.new()
 	var head_style := StyleBoxFlat.new()
 	head_style.bg_color = Color(0.82, 0.08, 0.12)
@@ -814,6 +828,15 @@ func _create_hud() -> void:
 	health_fill.size = Vector2(224.0, 12.0)
 	health_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hud_root.add_child(health_fill)
+	# Glossy highlight along the top of the fill.
+	var sheen := ColorRect.new()
+	sheen.color = Color(1.0, 1.0, 1.0, 0.28)
+	sheen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	sheen.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	sheen.offset_bottom = 4.0
+	health_fill.add_child(sheen)
+	# Head icon on top of the frame.
+	hud_root.move_child(head, -1)
 
 	combo_label = Label.new()
 	_style_label(combo_label, 40, Color(1.0, 0.86, 0.15))

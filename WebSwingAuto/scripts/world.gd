@@ -27,6 +27,7 @@ const SPEED_LINES_SHADER = preload("res://shaders/speed_lines.gdshader")
 const PauseMenuScript = preload("res://scripts/presentation/pause_menu.gd")
 const InputDisplayScript = preload("res://scripts/presentation/input_display.gd")
 const DisplaySettingsScript = preload("res://scripts/presentation/display_settings.gd")
+const MinimapScript = preload("res://scripts/presentation/minimap.gd")
 const ComicVisualTuningScript = preload(
 	"res://scripts/presentation/comic_visual_tuning.gd"
 )
@@ -139,6 +140,7 @@ var detected_wall_candidate: Dictionary = {}
 var telemetry_label: Label
 var input_display  # InputDisplayScript; untyped so its custom methods compile.
 var display_settings  # DisplaySettingsScript; untyped so its custom methods compile.
+var minimap  # MinimapScript; untyped so its custom fields resolve.
 # True on the tick Circle is pressed in a fight (not swinging, not on a wall):
 # combat turns it into a web shot instead of wall traversal.
 var circle_web_shot := false
@@ -2341,9 +2343,9 @@ func create_limb_pivot(
 func create_lighting():
 	var sun := DirectionalLight3D.new()
 	sun.name = "GoldenSun"
-	sun.rotation_degrees = Vector3(-48.0, -32.0, 0.0)
-	sun.light_color = Color(1.0, 0.84, 0.70)
-	sun.light_energy = 1.35
+	sun.rotation_degrees = Vector3(-56.0, -32.0, 0.0)
+	sun.light_color = Color(1.0, 0.95, 0.86)
+	sun.light_energy = 1.0
 	sun.shadow_enabled = sun_shadows_enabled
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 140.0
@@ -2351,12 +2353,12 @@ func create_lighting():
 	sun_light = sun
 
 	var sky_material := ProceduralSkyMaterial.new()
-	sky_material.sky_top_color = Color(0.075, 0.19, 0.38)
-	sky_material.sky_horizon_color = Color(0.88, 0.56, 0.39)
+	sky_material.sky_top_color = Color(0.20, 0.45, 0.85)
+	sky_material.sky_horizon_color = Color(0.72, 0.82, 0.92)
 	sky_material.sky_curve = 0.18
 	sky_material.sky_energy_multiplier = 1.05
 	sky_material.ground_bottom_color = Color(0.025, 0.035, 0.07)
-	sky_material.ground_horizon_color = Color(0.47, 0.34, 0.31)
+	sky_material.ground_horizon_color = Color(0.62, 0.66, 0.70)
 	sky_material.ground_curve = 0.12
 	sky_material.sun_angle_max = 14.0
 	sky_material.sun_curve = 0.08
@@ -2377,7 +2379,7 @@ func create_lighting():
 	environment.adjustment_contrast = 1.08
 	environment.adjustment_saturation = 1.12
 	environment.fog_enabled = true
-	environment.fog_light_color = Color(0.58, 0.62, 0.76)
+	environment.fog_light_color = Color(0.72, 0.80, 0.90)
 	environment.fog_light_energy = 0.72
 	# Depth fog hides the edge of the streamed city.
 	environment.fog_mode = Environment.FOG_MODE_DEPTH
@@ -2556,6 +2558,10 @@ func create_crosshair():
 	input_display = InputDisplayScript.new()
 	input_display.name = "InputDisplay"
 	canvas.add_child(input_display)
+	minimap = MinimapScript.new()
+	minimap.world = self
+	minimap.spawner = crime_spawner
+	canvas.add_child(minimap)
 	add_child(canvas)
 
 func update_help_text():

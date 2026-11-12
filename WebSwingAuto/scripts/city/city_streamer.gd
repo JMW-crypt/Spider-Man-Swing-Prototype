@@ -41,6 +41,8 @@ var prop_comic_material: ShaderMaterial
 var tower_standard_material: StandardMaterial3D
 var tower_comic_material: ShaderMaterial
 var outline_material: ShaderMaterial
+var street_standard_material: StandardMaterial3D
+var street_comic_material: ShaderMaterial
 
 var ground_body: StaticBody3D
 var ground_visual: MeshInstance3D
@@ -81,6 +83,11 @@ func _create_materials() -> void:
 	tower_standard_material = StandardMaterial3D.new()
 	tower_standard_material.albedo_color = Color(0.46, 0.30, 0.20)
 	tower_comic_material = _make_building_material(Color(0.55, 0.34, 0.22), false, false)
+
+	street_standard_material = StandardMaterial3D.new()
+	street_standard_material.vertex_color_use_as_albedo = true
+	street_standard_material.roughness = 0.7
+	street_comic_material = comic_tuning.create_toon_material(street_standard_material)
 
 	outline_material = comic_tuning.create_outline_material(
 		comic_tuning.building_outline_width_px,
@@ -280,9 +287,109 @@ func _build_chunk(chunk: Vector2i, level: int) -> Node3D:
 			roofs.visibility_range_end = 260.0
 			root.add_child(roofs)
 			root.add_child(_make_outline_instance("WaterTowersOutline", towers))
+		_add_street_furniture(root, chunk, origin)
 		for building in buildings:
 			root.add_child(_make_building_body(building, origin))
 	return root
+
+# ------------------------------------------------------------------ street life
+# Lamps, hydrants and parked cars. Purely visual (no collision, so traversal and
+# combat are unchanged), deterministic per cell, two draw calls per chunk.
+
+const CAR_COLORS: Array[Color] = [
+	Color(0.95, 0.78, 0.10),  # taxi
+	Color(0.95, 0.78, 0.10),  # taxi
+	Color(0.92, 0.92, 0.90),  # white
+	Color(0.12, 0.12, 0.14),  # black
+	Color(0.70, 0.12, 0.12),  # red
+	Color(0.16, 0.30, 0.62),  # blue
+	Color(0.62, 0.64, 0.66),  # silver
+	Color(0.18, 0.40, 0.26),  # green
+]
+const LAMP_COLOR := Color(0.16, 0.22, 0.20)
+const LAMP_LIGHT_COLOR := Color(1.0, 0.95, 0.78)
+const HYDRANT_COLOR := Color(0.78, 0.12, 0.10)
+const GLASS_COLOR := Color(0.16, 0.20, 0.27)
+const TYRE_COLOR := Color(0.06, 0.06, 0.07)
+
+static func street_furniture_for_cell(cx: int, cz: int) -> Dictionary:
+	var boxes: Array[Dictionary] = []
+	var cylinders: Array[Dictionary] = []
+	if CityLayoutScript.is_plaza_cell(cx, cz):
+		return {"boxes": boxes, "cylinders": cylinders}
+	var c: Vector3 = CityLayoutScript.cell_center(cx, cz)
+	var walk: float = CityLayoutScript.SIDEWALK_OUTER - 1.1
+	# Street lamps on two diagonal corners, arms reaching over the road.
+	for corner in [Vector2(1.0, 1.0), Vector2(-1.0, -1.0)]:
+		var base := Vector3(c.x + corner.x * walk, 0.0, c.z + corner.y * walk)
+		boxes.append({"center": base + Vector3(0.0, 3.9, 0.0), "size": Vector3(0.24, 7.8, 0.24), "color": LAMP_COLOR})
+		boxes.append({"center": base + Vector3(corner.x * 1.3, 7.6, 0.0), "size": Vector3(2.6, 0.16, 0.16), "color": LAMP_COLOR})
+		boxes.append({"center": base + Vector3(corner.x * 2.5, 7.4, 0.0), "size": Vector3(1.0, 0.3, 0.55), "color": LAMP_LIGHT_COLOR})
+	# A fire hydrant on one curb.
+	var hside: float = 1.0 if CityLayoutScript.rand01(cx, cz, 60) < 0.5 else -1.0
+	var hz: float = CityLayoutScript.rand_range(cx, cz, 61, -10.0, 10.0)
+	cylinders.append({"center": Vector3(c.x + hside * walk, 0.42, c.z + hz), "size": Vector3(0.42, 0.84, 0.42), "color": HYDRANT_COLOR})
+	# Parked cars along each of the cell's four curbs.
+	var lane: float = CityLayoutScript.SIDEWALK_OUTER + 1.5
+	var sides := [Vector2(1.0, 0.0), Vector2(-1.0, 0.0), Vector2(0.0, 1.0), Vector2(0.0, -1.0)]
+	for s in range(4):
+		var side: Vector2 = sides[s]
+		var count: int = int(CityLayoutScript.rand01(cx, cz, 70 + s) * 2.6)
+		for i in range(count):
+			var along: float = -9.0 + 18.0 * (float(i) + 0.5) / float(count)
+			along += CityLayoutScript.rand_range(cx, cz, 80 + s * 4 + i, -2.0, 2.0)
+			var color_index: int = CityLayoutScript.hash_cell(cx, cz, 90 + s * 4 + i) % CAR_COLORS.size()
+			var along_z: bool = side.x != 0.0
+			var pos := Vector3(
+				c.x + side.x * lane + (0.0 if along_z else along),
+				0.0,
+				c.z + side.y * lane + (along if along_z else 0.0)
+			)
+			var length_axis := Vector3(0.0, 0.0, 1.0) if along_z else Vector3(1.0, 0.0, 0.0)
+			var body_size := Vector3(1.9, 1.0, 4.4) if along_z else Vector3(4.4, 1.0, 1.9)
+			var cabin_size := Vector3(1.7, 0.8, 2.3) if along_z else Vector3(2.3, 0.8, 1.7)
+			boxes.append({"center": pos + Vector3(0.0, 0.78, 0.0), "size": body_size, "color": CAR_COLORS[color_index]})
+			boxes.append({"center": pos + Vector3(0.0, 1.66, 0.0) - length_axis * 0.25, "size": cabin_size, "color": GLASS_COLOR})
+			if color_index < 2:  # taxi roof sign
+				boxes.append({"center": pos + Vector3(0.0, 2.18, 0.0), "size": Vector3(0.7, 0.24, 0.3) if along_z else Vector3(0.3, 0.24, 0.7), "color": Color(0.98, 0.95, 0.85)})
+			var across := Vector3(1.0, 0.0, 0.0) if along_z else Vector3(0.0, 0.0, 1.0)
+			# Wheels: cylinders turned so their axle runs across the car.
+			var wheel_basis := Basis(Vector3(0.0, 0.0, 1.0), PI * 0.5) if along_z else Basis(Vector3(1.0, 0.0, 0.0), PI * 0.5)
+			for wl in [-1.35, 1.35]:
+				for wa in [-0.88, 0.88]:
+					cylinders.append({
+						"center": pos + length_axis * wl + across * wa + Vector3(0.0, 0.36, 0.0),
+						"size": Vector3(0.72, 0.3, 0.72),
+						"basis": wheel_basis,
+						"color": TYRE_COLOR
+					})
+	return {"boxes": boxes, "cylinders": cylinders}
+
+func _add_street_furniture(root: Node3D, chunk: Vector2i, origin: Vector3) -> void:
+	var boxes: Array[Dictionary] = []
+	var cylinders: Array[Dictionary] = []
+	for lx in range(CityLayoutScript.CHUNK_CELLS):
+		for lz in range(CityLayoutScript.CHUNK_CELLS):
+			var parts: Dictionary = street_furniture_for_cell(
+				chunk.x * CityLayoutScript.CHUNK_CELLS + lx,
+				chunk.y * CityLayoutScript.CHUNK_CELLS + lz
+			)
+			boxes.append_array(parts["boxes"])
+			cylinders.append_array(parts["cylinders"])
+	var material: Material = street_comic_material if comic_mode else street_standard_material
+	if not boxes.is_empty():
+		var street_boxes := _make_multimesh_instance("StreetBoxes", unit_box, boxes, origin, true, material)
+		street_boxes.set_meta("city_role", "street")
+		street_boxes.visibility_range_end = 200.0
+		street_boxes.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(street_boxes)
+		root.add_child(_make_outline_instance("StreetBoxesOutline", street_boxes))
+	if not cylinders.is_empty():
+		var street_cylinders := _make_multimesh_instance("StreetCylinders", tower_cylinder, cylinders, origin, true, material)
+		street_cylinders.set_meta("city_role", "street")
+		street_cylinders.visibility_range_end = 160.0
+		street_cylinders.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(street_cylinders)
 
 func _make_multimesh_instance(
 	instance_name: String,
@@ -301,10 +408,10 @@ func _make_multimesh_instance(
 		var part: Dictionary = parts[i]
 		var size: Vector3 = part["size"]
 		var center: Vector3 = part["center"]
-		multimesh.set_instance_transform(
-			i,
-			Transform3D(Basis.from_scale(size), center - origin)
-		)
+		var basis: Basis = Basis.from_scale(size)
+		if part.has("basis"):
+			basis = (part["basis"] as Basis) * basis
+		multimesh.set_instance_transform(i, Transform3D(basis, center - origin))
 		if use_colors:
 			multimesh.set_instance_color(i, part["color"])
 	var instance := MultiMeshInstance3D.new()
@@ -359,6 +466,8 @@ func set_comic_mode(enabled: bool) -> void:
 					instance.material_override = prop_comic_material if enabled else prop_standard_material
 				"tower":
 					instance.material_override = tower_comic_material if enabled else tower_standard_material
+				"street":
+					instance.material_override = street_comic_material if enabled else street_standard_material
 				"outline":
 					instance.visible = enabled
 

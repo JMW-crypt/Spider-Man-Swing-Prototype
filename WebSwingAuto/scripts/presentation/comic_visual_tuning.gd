@@ -4,29 +4,29 @@ extends Resource
 const TOON_SHADER = preload("res://shaders/comic_toon.gdshader")
 const OUTLINE_SHADER = preload("res://shaders/comic_outline.gdshader")
 
-@export_range(0.0, 1.0, 0.01) var saturation_multiplier: float = 1.18
-@export_range(0.0, 1.0, 0.01) var ambient_fill_strength: float = 0.34
-@export var shadow_tint: Color = Color(0.40, 0.32, 0.66, 1.0)
+@export_range(0.0, 1.0, 0.01) var saturation_multiplier: float = 1.10
+@export_range(0.0, 1.0, 0.01) var ambient_fill_strength: float = 0.20
+@export var shadow_tint: Color = Color(0.52, 0.56, 0.72, 1.0)
 @export var rim_color: Color = Color(0.35, 0.82, 1.0, 1.0)
-@export_range(0.0, 1.0, 0.01) var rim_strength: float = 0.24
+@export_range(0.0, 1.0, 0.01) var rim_strength: float = 0.16
 # Halftone dots inside shadowed areas (0 disables).
-@export_range(0.0, 1.0, 0.01) var halftone_strength: float = 0.32
+@export_range(0.0, 1.0, 0.01) var halftone_strength: float = 0.12
 @export_range(0.5, 4.0, 0.1) var character_outline_width_px: float = 2.3
 @export_range(0.5, 3.0, 0.1) var building_outline_width_px: float = 1.6
 @export var character_outline_color: Color = Color(0.035, 0.025, 0.10, 1.0)
 @export var building_outline_color: Color = Color(0.055, 0.055, 0.16, 1.0)
-@export var ambient_light_color: Color = Color(0.58, 0.62, 0.92, 1.0)
-@export_range(0.0, 2.0, 0.01) var ambient_light_energy: float = 0.78
-@export var fog_color: Color = Color(0.62, 0.80, 0.97, 1.0)
+@export var ambient_light_color: Color = Color(0.80, 0.84, 0.95, 1.0)
+@export_range(0.0, 2.0, 0.01) var ambient_light_energy: float = 0.55
+@export var fog_color: Color = Color(0.74, 0.85, 0.96, 1.0)
 @export_range(0.0, 0.01, 0.0001) var fog_density: float = 0.00045
-@export var fog_depth_begin: float = 230.0
+@export var fog_depth_begin: float = 260.0
 @export var fog_depth_end: float = 760.0
 @export_range(0.0, 1.0, 0.01) var fog_max_opacity: float = 0.92
-@export var sky_top_color: Color = Color(0.16, 0.38, 0.84, 1.0)
+@export var sky_top_color: Color = Color(0.22, 0.50, 0.90, 1.0)
 @export_range(0.0, 2.0, 0.01) var glow_intensity: float = 0.42
 @export_range(0.0, 1.0, 0.01) var glow_bloom: float = 0.10
-@export_range(0.5, 2.0, 0.01) var contrast: float = 1.20
-@export_range(0.5, 2.0, 0.01) var color_saturation: float = 1.22
+@export_range(0.5, 2.0, 0.01) var contrast: float = 1.04
+@export_range(0.5, 2.0, 0.01) var color_saturation: float = 0.98
 
 var toon_material_cache: Dictionary = {}
 
@@ -77,7 +77,7 @@ func create_comic_environment(source_environment: Environment) -> Environment:
 	comic_environment.ambient_light_energy = ambient_light_energy
 	comic_environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	comic_environment.adjustment_enabled = true
-	comic_environment.adjustment_brightness = 1.04
+	comic_environment.adjustment_brightness = 0.97
 	comic_environment.adjustment_contrast = contrast
 	comic_environment.adjustment_saturation = color_saturation
 	comic_environment.fog_enabled = true
