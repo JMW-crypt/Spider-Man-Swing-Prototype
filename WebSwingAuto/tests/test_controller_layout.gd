@@ -54,6 +54,9 @@ func _run_tests() -> void:
 			if _has_button(action, button):
 				_fail("%s must not be bound to joypad button %d" % [action, button])
 				return
+	if not _has_button("input_display_toggle", JOY_BUTTON_DPAD_DOWN) or _has_button("move_backward", JOY_BUTTON_DPAD_DOWN):
+		_fail("D-pad down shows/hides the input display (and no longer moves back)")
+		return
 	if not _has_key("combat_grab", KEY_G) or not _has_key("combat_dodge", KEY_SHIFT):
 		_fail("Keyboard keeps G for grab and Shift for dodge")
 		return

@@ -246,6 +246,10 @@ func _input(event):
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
 			camera_orbit_offset -= deg_to_rad(swing_tuning.camera_wheel_rotation_step)
 
+	# D-pad down (or F7) shows/hides the controller input display.
+	if event is InputEventJoypadButton and event.is_action_pressed("input_display_toggle"):
+		if input_display != null:
+			input_display.visible = not input_display.visible
 	if event is InputEventKey and event.pressed and not event.is_echo():
 		if event.is_action_pressed("reset_player"):
 			reset_player()
@@ -1102,11 +1106,14 @@ func find_web_target(screen_position: Vector2, rear_shot: bool = false) -> Dicti
 		if not is_valid_web_body(collider):
 			continue
 		add_building_surface_candidates(collider, origin)
-	# Keep the previous pick in the running so targets don't flicker at speed.
+	var facing: Vector3 = get_web_facing_direction()
+	# Keep the previous pick in the running so targets don't flicker at speed,
+	# but only while it's still ahead: once you've swung past it, let it go.
 	var has_sticky: bool = (
 		sticky_web_anchor != Vector3.ZERO
 		and is_instance_valid(sticky_web_body)
 		and is_valid_web_anchor(sticky_web_anchor, origin)
+		and web_facing_angle(sticky_web_anchor, origin, facing) <= swing_tuning.web_facing_cone_degrees
 	)
 	if has_sticky:
 		add_web_candidate(
@@ -1122,9 +1129,12 @@ func find_web_target(screen_position: Vector2, rear_shot: bool = false) -> Dicti
 	for candidate in web_candidates:
 		var anchor: Vector3 = candidate["position"]
 		var body: StaticBody3D = candidate["body"]
+		var facing_bonus: float = web_facing_bonus(web_facing_angle(anchor, origin, facing))
+		if facing_bonus == -INF:
+			continue  # behind him
 		if not is_web_anchor_visible(origin, anchor, body):
 			continue
-		var score := score_web_candidate(anchor, origin)
+		var score := score_web_candidate(anchor, origin) + facing_bonus
 		if has_sticky and anchor.distance_to(sticky_web_anchor) < 1.5:
 			score += swing_tuning.web_target_stickiness
 		if candidate["direct"]:
@@ -1158,6 +1168,56 @@ func find_web_target(screen_position: Vector2, rear_shot: bool = false) -> Dicti
 	sticky_web_body = null
 	telemetry_candidate_score = -1.0
 	return {}
+
+# The anchor a USM swing wants: ahead along the heading and well above, at the
+# scoring's preferred height/distance. Each nearby building offers the point on
+# itself closest to this, so walls running alongside you give an anchor ahead.
+func web_ideal_anchor_point(origin: Vector3) -> Vector3:
+	var reach: float = swing_tuning.web_assist_radius * 0.45
+	return origin + get_web_facing_direction() * reach + Vector3.UP * reach
+
+func _closest_box_point(point: Vector3, center: Vector3, axis_x: Vector3, axis_y: Vector3, axis_z: Vector3, half: Vector3) -> Vector3:
+	var local: Vector3 = point - center
+	var x: float = clampf(local.dot(axis_x), -half.x, half.x)
+	var y: float = clampf(local.dot(axis_y), -half.y, half.y)
+	var z: float = clampf(local.dot(axis_z), -half.z, half.z)
+	# If the ideal point is inside the box, push out to the nearest face.
+	var gaps := Vector3(half.x - absf(x), half.y - absf(y), half.z - absf(z))
+	if gaps.x > 0.0 and gaps.y > 0.0 and gaps.z > 0.0:
+		if gaps.y <= gaps.x and gaps.y <= gaps.z:
+			y = half.y if y >= 0.0 else -half.y
+		elif gaps.x <= gaps.z:
+			x = half.x if x >= 0.0 else -half.x
+		else:
+			z = half.z if z >= 0.0 else -half.z
+	return center + axis_x * x + axis_y * y + axis_z * z
+
+# Where Spider-Man is heading, flat: his travel direction when moving fast
+# (that's also where his body faces mid-swing), else the way he's facing.
+func get_web_facing_direction() -> Vector3:
+	var horizontal := Vector3(player.velocity.x, 0.0, player.velocity.z)
+	if horizontal.length() >= swing_tuning.web_facing_velocity_speed:
+		return horizontal.normalized()
+	return PresentationFacingScript.forward_for_yaw(character_heading_yaw)
+
+# Degrees between the facing direction and the flat direction to the anchor.
+# An anchor straight overhead counts as ahead.
+func web_facing_angle(anchor: Vector3, origin: Vector3, facing: Vector3) -> float:
+	var flat := Vector3(anchor.x - origin.x, 0.0, anchor.z - origin.z)
+	if flat.length_squared() < 1.0:
+		return 0.0
+	return rad_to_deg(flat.normalized().angle_to(facing))
+
+# Score bonus for an anchor's angle off the facing direction; -INF = never.
+func web_facing_bonus(angle_degrees: float) -> float:
+	var cone: float = swing_tuning.web_facing_cone_degrees
+	var limit: float = maxf(swing_tuning.web_facing_max_degrees, cone + 0.01)
+	if angle_degrees <= cone:
+		return swing_tuning.web_facing_cone_bonus
+	if angle_degrees > limit:
+		return -INF
+	var t: float = (angle_degrees - cone) / (limit - cone)
+	return lerpf(swing_tuning.web_facing_cone_bonus, -swing_tuning.web_facing_cone_bonus, t)
 
 func remember_sticky_target(candidate: Dictionary) -> Dictionary:
 	sticky_web_anchor = candidate["position"]
@@ -1324,6 +1384,7 @@ func add_building_surface_candidates(body: Object, origin: Vector3):
 		var axis_y: Vector3 = shape_transform.basis.y.normalized()
 		var axis_z: Vector3 = shape_transform.basis.z.normalized()
 		var surface_points: Array[Vector3] = [
+			_closest_box_point(web_ideal_anchor_point(origin), center, axis_x, axis_y, axis_z, half_size),
 			center + axis_y * half_size.y,
 			center + axis_x * half_size.x,
 			center - axis_x * half_size.x,
@@ -2603,7 +2664,7 @@ func get_controls_text() -> String:
 			+ "L2: web attacks (tap = web shot; L2+Square bash, L2+Triangle yank kick, L2+Circle web dive, L2+back toss)\n"
 			+ "R2: web swing | L2+R2: web zip\n"
 			+ "R1: grab a thug, R1 again to throw (toward the left stick) | L1: dodge\n"
-			+ "Start: pause | X while swinging lets go with a hop"
+			+ "Start: pause | D-pad down: show/hide input display | X while swinging lets go with a hop"
 		)
 	return (
 		"MOVE  WASD | Space: jump (hold = higher), double jump, climb web, wall jump\n"

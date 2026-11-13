@@ -15,13 +15,13 @@ Press **H** in game to show this list.
 - **Left stick:** move, relative to the camera (up = away, down = toward the camera, sideways = run across the screen). Spidey turns to face where he runs.
 - **Right stick:** camera (**R3** recentres). On foot the camera only turns when you move the right stick; while swinging it follows the swing.
 - **✕:** jump / double jump (hold for higher). While swinging: let go with a hop.
-- **R2 (hold):** web swing; keep holding to grab the next anchor. **L2+R2:** web zip, a forward burst.
+- **R2 (hold):** web swing; keep holding to grab the next anchor. Webs favour buildings within about 45 degrees of where you're heading and never grab one behind you. **L2+R2:** web zip, a forward burst.
 - **□:** punch combo / speed boost while swinging. **△:** kick (launcher on the ground, dive kick in the air) / climb web while swinging.
 - **○:** wall crawl. In a fight (thugs nearby, not on a wall): web shot, same as tapping L2.
 - **L2:** web shot. **L2+□:** yank & bash. **L2+△:** yank & kick. **L2+○:** web dive. **L2 + back on the stick:** yank & toss.
 - **R1:** grab the nearest thug; **R1** again (or any attack button) throws him toward the left stick, or straight ahead if the stick is centred. Thrown thugs bowl over their friends.
 - **L1:** dodge. Dodge on the spider-sense warning for slow-mo and bonus counter damage.
-- **Start:** pause and controls.
+- **Start:** pause and controls. **D-pad down:** show/hide the controller input display (D-pad up/left/right still move).
 
 **Keyboard and mouse**
 

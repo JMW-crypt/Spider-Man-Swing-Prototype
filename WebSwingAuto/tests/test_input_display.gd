@@ -27,6 +27,17 @@ func _run_tests() -> void:
 	if not display.visible:
 		_fail("F7 shows the input display again")
 		return
+	var dpad_down := InputEventJoypadButton.new()
+	dpad_down.button_index = JOY_BUTTON_DPAD_DOWN
+	dpad_down.pressed = true
+	world._input(dpad_down)
+	if display.visible:
+		_fail("D-pad down hides the input display")
+		return
+	world._input(dpad_down)
+	if not display.visible:
+		_fail("D-pad down shows the input display again")
+		return
 
 	# USM meanings shown in the press log.
 	var expected := {

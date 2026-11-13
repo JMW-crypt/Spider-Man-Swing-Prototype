@@ -22,6 +22,17 @@ extends Resource
 @export var score_momentum_weight: float = 0.30
 @export var score_distance_weight: float = 0.25
 @export var direct_aim_score_tolerance: float = 0.18
+# Facing cone: anchors within web_facing_cone_degrees of where Spider-Man is
+# heading get web_facing_cone_bonus; between the cone and
+# web_facing_max_degrees they fade to -web_facing_cone_bonus; beyond that
+# (behind him) they're never picked. Stops grabs on buildings behind you or
+# ones you've already swung past. (The deliberate rear web shot is separate.)
+@export var web_facing_cone_degrees: float = 45.0
+@export var web_facing_max_degrees: float = 90.0
+@export var web_facing_cone_bonus: float = 0.6
+# Below this horizontal speed "facing" is the body's facing, above it the
+# direction of travel.
+@export var web_facing_velocity_speed: float = 4.0
 @export var web_climb_speed: float = 22.0
 
 @export var spring_strength: float = 20.0
