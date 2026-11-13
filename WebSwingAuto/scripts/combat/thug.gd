@@ -12,6 +12,7 @@ enum State {
 
 const ENEMY_LAYER := 4          # physics layer 3
 const WEB_SPLAT_SHADER = preload("res://shaders/web_splat.gdshader")
+const ThugModelVisualScript = preload("res://scripts/combat/thug_model_visual.gd")
 # USM threat bubbles: green = aware, yellow = winding up, red = hit incoming.
 const THREAT_GREEN := Color(0.35, 0.95, 0.35)
 const THREAT_YELLOW := Color(1.0, 0.86, 0.15)
@@ -56,6 +57,7 @@ var web_splat: MeshInstance3D
 var body_meshes: Array[MeshInstance3D] = []
 var threat_flash_material: Material
 var normal_materials: Dictionary = {}
+var model_visual    # ThugModelVisualScript when the rigged model is available (else box body)
 
 func setup(combat_context, enemy_kind: int, shared: Dictionary, spawn_position: Vector3) -> void:
 	context = combat_context
@@ -108,6 +110,16 @@ func _build_visual(shared: Dictionary) -> void:
 	var outline: Material = shared["outline_material"]
 	threat_flash_material = shared["threat_material"]
 
+	if ThugModelVisualScript.is_ready():
+		model_visual = ThugModelVisualScript.new()
+		add_child(model_visual)
+		model_visual.build(self, kind, shared.get("gun_material"))
+		right_arm = model_visual.muzzle_node()
+	else:
+		_build_box_body(shared, shirt, pants, skin, outline)
+	_build_effects(shared)
+
+func _build_box_body(shared: Dictionary, shirt: Material, pants: Material, skin: Material, outline: Material) -> void:
 	torso = Node3D.new()
 	torso.position = Vector3(0.0, 1.0, 0.0)
 	visual_root.add_child(torso)
@@ -124,6 +136,8 @@ func _build_visual(shared: Dictionary) -> void:
 	if kind == Kind.GUNMAN:
 		_add_part(right_arm, shared["box"], Vector3(0.0, -0.72, -0.18), Vector3(0.1, 0.14, 0.42), shared["gun_material"], null)
 
+func _build_effects(shared: Dictionary) -> void:
+	var scale_factor: float = 1.3 if kind == Kind.BRUISER else 1.0
 	cocoon = MeshInstance3D.new()
 	cocoon.mesh = shared["sphere"]
 	cocoon.material_override = shared["web_material"]
@@ -545,11 +559,24 @@ func _update_pose(delta: float) -> void:
 			arm_r = 0.1
 	visual_root.rotation.y = facing_yaw
 	visual_root.rotation.x = lerp_angle(visual_root.rotation.x, PI * 0.5 * lie, blend)
+	if model_visual != null:
+		model_visual.update_visual(delta)
+		model_visual.set_flash(flash_time > 0.0)
+		_update_effects()
+		return
 	torso.rotation.x = lerp_angle(torso.rotation.x, torso_pitch, blend)
 	left_arm.rotation.x = lerp_angle(left_arm.rotation.x, arm_l, blend)
 	right_arm.rotation.x = lerp_angle(right_arm.rotation.x, arm_r, blend)
 	left_leg.rotation.x = lerp_angle(left_leg.rotation.x, leg_l, blend)
 	right_leg.rotation.x = lerp_angle(right_leg.rotation.x, leg_r, blend)
+	_update_effects()
+	for mesh in body_meshes:
+		if flash_time > 0.0:
+			mesh.material_override = threat_flash_material
+		else:
+			mesh.material_override = normal_materials[mesh.get_instance_id()]
+
+func _update_effects() -> void:
 	cocoon.visible = web_amount > 0.05 or state == State.DEFEATED
 	if cocoon.visible:
 		var amount: float = 1.0 if state == State.DEFEATED or state == State.WEBBED else web_amount
@@ -560,8 +587,3 @@ func _update_pose(delta: float) -> void:
 		if web_splat.visible:
 			web_splat.global_position = Vector3(global_position.x, 0.04, global_position.z)
 			web_splat.global_rotation = Vector3.ZERO
-	for mesh in body_meshes:
-		if flash_time > 0.0:
-			mesh.material_override = threat_flash_material
-		else:
-			mesh.material_override = normal_materials[mesh.get_instance_id()]

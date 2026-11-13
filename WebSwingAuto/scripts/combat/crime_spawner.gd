@@ -7,6 +7,7 @@ extends Node3D
 
 const ThugScript = preload("res://scripts/combat/thug.gd")
 const CityLayoutScript = preload("res://scripts/city/city_layout.gd")
+const ThugModelVisualScript = preload("res://scripts/combat/thug_model_visual.gd")
 
 @export var max_groups: int = 2
 @export var min_spawn_distance: float = 60.0
@@ -52,6 +53,30 @@ func setup(combat_context, comic_tuning) -> void:
 			comic_tuning.character_outline_color
 		)
 	}
+	# Rigged, animated thug bodies, sharing the hero's Mixamo clip library.
+	# Deferred: the world sets up combat (and so our route to the hero) after us.
+	model_tuning = comic_tuning
+	call_deferred("prepare_models")
+
+var model_tuning
+
+func prepare_models() -> bool:
+	if ThugModelVisualScript.is_ready():
+		return true
+	if model_tuning == null or "--box-thugs" in OS.get_cmdline_user_args():
+		return false
+	return ThugModelVisualScript.prepare_shared(model_tuning, _hero_animation_library(), shared["threat_material"])
+
+func _hero_animation_library() -> AnimationLibrary:
+	if context == null or context.world == null:
+		return null
+	var hero = context.world.mixamo_hero_presentation
+	if hero == null or hero.character_animation_player == null:
+		return null
+	var player: AnimationPlayer = hero.character_animation_player
+	if not player.has_animation_library("mixamo"):
+		return null
+	return player.get_animation_library("mixamo")
 
 func _toon(comic_tuning, color: Color) -> Material:
 	var standard := StandardMaterial3D.new()
