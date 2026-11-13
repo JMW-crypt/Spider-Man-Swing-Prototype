@@ -134,6 +134,9 @@ extends Resource
 @export var camera_swing_distance: float = 8.5
 @export var camera_swing_yaw_smoothing: float = 3.0
 @export var camera_pitch_smoothing: float = 2.5
+# Upper limit for the camera's downward pitch (radians); auto pitch plus the
+# right stick can't go past it.
+@export var camera_max_pitch: float = 0.75
 @export var camera_combat_radius: float = 16.0
 # Wall crawl: pull in close, look down the wall from above and off to one
 # side, so the wall reads in perspective instead of as a flat backdrop.

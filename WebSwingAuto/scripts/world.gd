@@ -1951,7 +1951,7 @@ func update_camera(delta: float):
 	camera_pitch = clampf(
 		swing_tuning.default_camera_pitch + camera_auto_pitch + camera_pitch_offset,
 		-0.15,
-		0.75
+		swing_tuning.camera_max_pitch
 	)
 	var previous_follow_yaw: float = camera_follow_yaw
 	if wall_crawl_controller.active:
