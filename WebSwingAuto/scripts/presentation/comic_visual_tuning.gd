@@ -3,6 +3,7 @@ extends Resource
 
 const TOON_SHADER = preload("res://shaders/comic_toon.gdshader")
 const OUTLINE_SHADER = preload("res://shaders/comic_outline.gdshader")
+const SKY_SHADER = preload("res://shaders/comic_sky.gdshader")
 
 @export_range(0.0, 1.0, 0.01) var saturation_multiplier: float = 1.10
 @export_range(0.0, 1.0, 0.01) var ambient_fill_strength: float = 0.20
@@ -15,18 +16,20 @@ const OUTLINE_SHADER = preload("res://shaders/comic_outline.gdshader")
 @export_range(0.5, 3.0, 0.1) var building_outline_width_px: float = 1.6
 @export var character_outline_color: Color = Color(0.035, 0.025, 0.10, 1.0)
 @export var building_outline_color: Color = Color(0.055, 0.055, 0.16, 1.0)
-@export var ambient_light_color: Color = Color(0.80, 0.84, 0.95, 1.0)
-@export_range(0.0, 2.0, 0.01) var ambient_light_energy: float = 0.55
-@export var fog_color: Color = Color(0.74, 0.85, 0.96, 1.0)
+@export var ambient_light_color: Color = Color(0.92, 0.90, 0.86, 1.0)
+@export_range(0.0, 2.0, 0.01) var ambient_light_energy: float = 0.62
+@export var fog_color: Color = Color(0.70, 0.86, 1.0, 1.0)
 @export_range(0.0, 0.01, 0.0001) var fog_density: float = 0.00045
-@export var fog_depth_begin: float = 260.0
+@export var fog_depth_begin: float = 330.0
 @export var fog_depth_end: float = 760.0
-@export_range(0.0, 1.0, 0.01) var fog_max_opacity: float = 0.92
-@export var sky_top_color: Color = Color(0.22, 0.50, 0.90, 1.0)
+@export_range(0.0, 1.0, 0.01) var fog_max_opacity: float = 0.85
+@export var sky_top_color: Color = Color(0.14, 0.42, 0.92, 1.0)
+# Cartoon clouds in the comic sky (0 = clear blue).
+@export_range(0.0, 1.0, 0.01) var cloud_coverage: float = 0.46
 @export_range(0.0, 2.0, 0.01) var glow_intensity: float = 0.42
 @export_range(0.0, 1.0, 0.01) var glow_bloom: float = 0.10
-@export_range(0.5, 2.0, 0.01) var contrast: float = 1.04
-@export_range(0.5, 2.0, 0.01) var color_saturation: float = 0.98
+@export_range(0.5, 2.0, 0.01) var contrast: float = 1.07
+@export_range(0.5, 2.0, 0.01) var color_saturation: float = 1.06
 
 var toon_material_cache: Dictionary = {}
 
@@ -90,17 +93,19 @@ func create_comic_environment(source_environment: Environment) -> Environment:
 	comic_environment.fog_depth_end = fog_depth_end
 	comic_environment.fog_depth_curve = 1.1
 	comic_environment.fog_density = fog_max_opacity
-	if comic_environment.sky != null and comic_environment.sky.sky_material is ProceduralSkyMaterial:
-		var comic_sky := comic_environment.sky.sky_material.duplicate() as ProceduralSkyMaterial
-		comic_sky.sky_top_color = sky_top_color
-		comic_sky.sky_horizon_color = fog_color
-		comic_sky.ground_horizon_color = fog_color
-		comic_sky.sky_curve = 0.25
-		comic_sky.sun_angle_max = 6.0
-		var sky := Sky.new()
-		sky.sky_material = comic_sky
-		sky.radiance_size = Sky.RADIANCE_SIZE_32
-		comic_environment.sky = sky
+	# Sunny comic sky: blue gradient, sun glow and flat cartoon clouds.
+	var comic_sky := ShaderMaterial.new()
+	comic_sky.shader = SKY_SHADER
+	comic_sky.set_shader_parameter("zenith_color", Vector3(sky_top_color.r, sky_top_color.g, sky_top_color.b))
+	comic_sky.set_shader_parameter("horizon_color", Vector3(fog_color.r, fog_color.g, fog_color.b))
+	comic_sky.set_shader_parameter("cloud_coverage", cloud_coverage)
+	var sky := Sky.new()
+	sky.sky_material = comic_sky
+	sky.radiance_size = Sky.RADIANCE_SIZE_32
+	comic_environment.sky = sky
+	comic_environment.adjustment_brightness = 1.0
+	# Haze softens distant buildings but must not wash out the blue sky/clouds.
+	comic_environment.fog_sky_affect = 0.12
 	comic_environment.fog_height = 12.0
 	comic_environment.fog_height_density = 0.014
 	comic_environment.fog_sun_scatter = 0.18

@@ -2361,9 +2361,10 @@ func create_limb_pivot(
 func create_lighting():
 	var sun := DirectionalLight3D.new()
 	sun.name = "GoldenSun"
-	sun.rotation_degrees = Vector3(-56.0, -32.0, 0.0)
-	sun.light_color = Color(1.0, 0.95, 0.86)
-	sun.light_energy = 1.0
+	# Bright, warm midday sun for a sunny-day city.
+	sun.rotation_degrees = Vector3(-58.0, -32.0, 0.0)
+	sun.light_color = Color(1.0, 0.95, 0.82)
+	sun.light_energy = 1.22
 	sun.shadow_enabled = sun_shadows_enabled
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 140.0
