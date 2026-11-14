@@ -424,6 +424,8 @@ func _apply_hits(definition: Dictionary, targets: Array) -> bool:
 		combo_pop = 1.0
 	combo_timer = tuning.combo_reset_time
 	_hitstop(tuning.hitstop_heavy if heavy else tuning.hitstop_light)
+	if heavy:
+		world.add_camera_shake(world.swing_tuning.heavy_hit_shake_trauma)
 	return true
 
 func _start_dive_kick() -> void:
@@ -682,6 +684,7 @@ func player_take_hit(damage: float, from: Vector3) -> bool:
 	if invulnerable > 0.0 or control_mode == "dodge":
 		return false
 	health -= damage
+	world.add_camera_shake(world.swing_tuning.player_hurt_shake_trauma)
 	last_hurt_msec = Time.get_ticks_msec()
 	invulnerable = tuning.hurt_invulnerability
 	combo_count = 0

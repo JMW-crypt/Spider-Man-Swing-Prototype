@@ -148,6 +148,9 @@ var minimap  # MinimapScript; untyped so its custom fields resolve.
 # True on the tick Circle is pressed in a fight (not swinging, not on a wall):
 # combat turns it into a web shot instead of wall traversal.
 var circle_web_shot := false
+var camera_trauma := 0.0          # 0..1; shake strength is trauma squared
+var camera_shake_time := 0.0
+var last_landing_fall_speed := 0.0
 # True while the startup loading screen (shader warm-up) is up.
 var loading := true
 var loading_seconds := 0.0
@@ -347,7 +350,11 @@ func _physics_process(delta):
 	else:
 		if not try_enter_wall_traversal():
 			handle_player_movement(delta)
+	var fall_speed: float = -player.velocity.y
+	var was_on_floor: bool = player.is_on_floor()
 	player.move_and_slide()
+	if not was_on_floor and player.is_on_floor() and not web_active:
+		on_player_landed(fall_speed)
 	if city_streamer != null:
 		city_streamer.set_focus(player.global_position)
 	telemetry_collision_count = player.get_slide_collision_count()
@@ -2141,7 +2148,39 @@ func update_camera(delta: float):
 		camera.global_position = resolve_camera_position(look_target, smoothed_position)
 	camera.look_at(look_target, Vector3.UP)
 	camera.rotate_object_local(Vector3.FORWARD, camera_bank)
+	apply_camera_shake(delta)
 	update_speed_lines(delta)
+
+# Hard landings shake the camera in proportion to how fast you came down.
+func on_player_landed(fall_speed: float) -> void:
+	last_landing_fall_speed = fall_speed
+	var minimum: float = swing_tuning.landing_shake_min_fall_speed
+	if fall_speed <= minimum:
+		return
+	var span: float = maxf(swing_tuning.landing_shake_full_fall_speed - minimum, 0.01)
+	add_camera_shake(clampf((fall_speed - minimum) / span, 0.15, 1.0) * swing_tuning.landing_shake_trauma)
+
+func add_camera_shake(trauma: float) -> void:
+	if not swing_tuning.camera_shake_enabled:
+		return
+	camera_trauma = clampf(maxf(camera_trauma, trauma) + trauma * 0.25, 0.0, 1.0)
+
+# Smooth, decaying jolt layered on the finished camera (rotation + a small dip).
+func apply_camera_shake(delta: float) -> void:
+	if camera_trauma <= 0.0 or camera == null:
+		return
+	camera_shake_time += delta
+	camera_trauma = maxf(camera_trauma - swing_tuning.camera_shake_decay * delta, 0.0)
+	var strength: float = camera_trauma * camera_trauma
+	var t: float = camera_shake_time * swing_tuning.camera_shake_frequency
+	var pitch: float = (sin(t) + 0.5 * sin(t * 2.31 + 1.7)) / 1.5
+	var yaw: float = (sin(t * 1.27 + 4.1) + 0.5 * sin(t * 2.93 + 0.3)) / 1.5
+	var roll: float = (sin(t * 0.91 + 2.2) + 0.5 * sin(t * 3.07 + 5.0)) / 1.5
+	var max_angle: float = deg_to_rad(swing_tuning.camera_shake_max_degrees) * strength
+	camera.rotate_object_local(Vector3.RIGHT, max_angle * pitch)
+	camera.rotate_object_local(Vector3.UP, max_angle * 0.7 * yaw)
+	camera.rotate_object_local(Vector3.FORWARD, max_angle * 0.5 * roll)
+	camera.global_position += camera.global_basis.y * (swing_tuning.camera_shake_max_offset * strength * pitch)
 
 func update_speed_lines(delta: float):
 	if speed_lines_material == null:

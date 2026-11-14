@@ -148,6 +148,21 @@ extends Resource
 # Upper limit for the camera's downward pitch (radians); auto pitch plus the
 # right stick can't go past it.
 @export var camera_max_pitch: float = 0.75
+
+@export_group("Camera Shake")
+# Short trauma-based jolts on hard landings and heavy hits (USM-style). Shake is
+# applied on top of the finished camera, so framing and control are untouched.
+@export var camera_shake_enabled := true
+@export var camera_shake_decay: float = 1.9           # trauma lost per second
+@export var camera_shake_frequency: float = 26.0
+@export var camera_shake_max_degrees: float = 2.4     # at full trauma
+@export var camera_shake_max_offset: float = 0.22     # metres, mostly vertical
+# Landing from a fall faster than this shakes (a normal jump lands at ~22 m/s).
+@export var landing_shake_min_fall_speed: float = 26.0
+@export var landing_shake_full_fall_speed: float = 60.0
+@export var landing_shake_trauma: float = 0.9
+@export var heavy_hit_shake_trauma: float = 0.42
+@export var player_hurt_shake_trauma: float = 0.38
 @export var camera_combat_radius: float = 16.0
 # Wall crawl: pull in close, look down the wall from above and off to one
 # side, so the wall reads in perspective instead of as a flat backdrop.
