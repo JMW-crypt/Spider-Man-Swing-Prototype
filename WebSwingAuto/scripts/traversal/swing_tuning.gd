@@ -90,6 +90,13 @@ extends Resource
 @export var pendulum_snap_speed: float = 3.0
 # 0 = a snap-taut deletes outward speed, 1 = all of it becomes swing speed.
 @export_range(0.0, 1.0, 0.01) var pendulum_snap_tangent_retention: float = 0.8
+# Catches closer to straight away from the anchor than this (degrees between the
+# velocity and the rope) slip instead of snapping: the line pays out and brakes
+# you, so you are neither stopped dead nor flung along a tiny sideways drift.
+# 0 turns slipping off.
+@export_range(0.0, 60.0, 1.0) var pendulum_payout_angle_degrees: float = 30.0
+# How hard a slipping line brakes the speed away from the anchor (units/s^2).
+@export var pendulum_payout_deceleration: float = 150.0
 # Height of the rope's physics attachment above the body origin. Physics uses
 # this fixed point so hand animation can't jitter the rope; the drawn web
 # still starts at the animated hand.

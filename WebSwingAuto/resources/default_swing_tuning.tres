@@ -8,6 +8,7 @@ jump_force = 22.0
 swing_forward_force = 20.0
 swing_side_force = 28.0
 swing_reverse_force = 16.0
+pendulum_snap_tangent_retention = 1.0
 web_attach_yank_impulse = 6.0
 default_camera_distance = 3.2
 default_camera_height = 1.6

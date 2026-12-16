@@ -61,6 +61,31 @@ func _run_tests() -> void:
 		_fail("Most swings find an anchor inside the 45 deg cone (%d of %d picks, %d found)" % [in_cone, picks, picks])
 		return
 	print("  %d of %d picks inside the 45 deg cone" % [in_cone, picks])
+
+	# The pick depends on where the body is, not on the animated hand's pose.
+	world.player.global_position = spots[0]
+	world.player.velocity = Vector3(0.0, 0.0, 30.0)
+	var steady_pick := Vector3.INF
+	var hand: Node3D = world.hand_attachment
+	for offset in [Vector3.ZERO, Vector3(0.6, 0.4, 0.5), Vector3(-0.6, -0.4, -0.5)]:
+		if hand == null:
+			break
+		hand.global_position = world.player.global_position + Vector3.UP + offset
+		world.sticky_web_anchor = Vector3.ZERO
+		world.sticky_web_body = null
+		var pick: Dictionary = world.find_web_target(world.get_aim_screen_position())
+		if pick.is_empty():
+			_fail("The pose check finds an anchor")
+			return
+		if steady_pick != Vector3.INF and steady_pick.distance_to(pick["position"]) > 0.01:
+			_fail("Moving the hand must not change the anchor")
+			return
+		steady_pick = pick["position"]
+		var pick_angle: float = world.web_facing_angle(pick["position"], world.get_rope_physics_origin(), world.get_web_facing_direction())
+		if pick_angle > tuning.web_facing_cone_degrees:
+			_fail("An anchor outside the cone is only used when the cone is empty (got %.1f deg)" % pick_angle)
+			return
+	print("  pose check ran: %s" % (steady_pick != Vector3.INF))
 	var start := Vector3(24.0, 40.0, -100.0)
 
 	# A sticky target that is now behind him is dropped.
