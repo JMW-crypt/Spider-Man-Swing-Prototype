@@ -93,7 +93,7 @@ func _spawn_probes() -> void:
 		fx.hit_flash(base + Vector3(0.0, 1.0, 0.0), 1.0)
 		fx.add_strand(base - right * 3.0 + Vector3(0.0, 3.0, 0.0), base + right * 3.0, 0.5, 0.4)
 		if not probe_thugs.is_empty():
-			fx.trigger_spider_sense(probe_thugs[0], 0.2)
+			fx.trigger_reflex(probe_thugs[0], 0.2)
 	started = true
 
 func _process(_delta: float) -> void:
@@ -153,7 +153,7 @@ func _finish() -> void:
 	var fx = world.comic_fx
 	if fx != null:
 		fx.strands.clear()
-		fx.spider_sense_time = 0.0
+		fx.reflex_time = 0.0
 		for entry in fx.flashes:
 			entry["life"] = 0.0
 			entry["mesh"].visible = false

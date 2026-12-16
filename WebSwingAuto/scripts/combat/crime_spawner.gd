@@ -92,7 +92,7 @@ func _flat(color: Color) -> Material:
 
 func _web_material() -> Material:
 	var material := StandardMaterial3D.new()
-	material.albedo_color = Color(0.95, 0.96, 1.0, 0.82)
+	material.albedo_color = HeroIdentity.WRAP
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	return material

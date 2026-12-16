@@ -51,3 +51,63 @@ extends Resource
 @export var knockdown_time: float = 3.2
 @export var webbed_time: float = 4.5
 @export var web_decay_per_second: float = 0.07
+
+@export_group("Lock On")
+@export var lock_acquire_range: float = 28.0
+@export var lock_break_range: float = 40.0
+@export var lock_switch_threshold: float = 0.6
+@export var lock_switch_rearm: float = 0.3
+@export var lock_camera_yaw_rate: float = 2.2
+@export var lock_camera_smoothing: float = 6.0
+@export var lock_soft_refresh_time: float = 0.12
+
+@export_group("Web Strike")
+@export var web_strike_speed: float = 40.0
+@export var web_strike_damage: float = 22.0
+@export var web_strike_max_time: float = 1.2
+@export var web_strike_contact_distance: float = 1.9
+@export var web_strike_bounce_window: float = 0.18
+@export var web_strike_bounce_grace: float = 0.08
+@export var web_strike_bounce_velocity: float = 20.0
+@export var web_strike_bounce_back_speed: float = 8.0
+@export var web_strike_bounce_slowmo_time: float = 0.16
+@export var web_strike_recoil_speed: float = 6.0
+@export var web_strike_recoil_up: float = 9.0
+@export var web_strike_chain_damage_bonus: float = 0.25
+@export var web_strike_chain_max: int = 4
+@export var web_strike_chain_reset_time: float = 1.5
+@export var web_strike_guard_damage_scale: float = 0.35
+@export var web_strike_guard_recoil: float = 14.0
+@export var web_strike_wall_push: float = 12.0
+# Swing kick: boost button while swinging with an enemy ahead.
+@export var swing_kick_range: float = 26.0
+@export var swing_kick_cone_degrees: float = 50.0
+
+@export_group("Forms")
+@export var suit_switch_cooldown: float = 0.4
+@export var suit_switch_burst_radius: float = 5.0
+@export var suit_swap_bonus_window: float = 1.5
+@export var suit_swap_damage_multiplier: float = 1.25
+@export var suit_tint_time: float = 0.15
+
+@export_group("Surge Form")
+@export var surge_damage_multiplier: float = 1.3
+@export var surge_armor_threshold: float = 12.0
+@export var surge_ground_speed_scale: float = 0.9
+@export var whip_lash_cooldown: float = 0.45
+@export var multi_yank_count: int = 3
+@export var siphon_heal: float = 25.0
+@export var siphon_range: float = 3.0
+@export var charged_leap_time: float = 0.7
+@export var charged_leap_max_scale: float = 1.6
+@export var charged_leap_tap_time: float = 0.18
+@export var ground_pound_speed: float = 42.0
+@export var ground_pound_radius: float = 7.0
+@export var ground_pound_damage: float = 26.0
+@export var ground_pound_full_height: float = 25.0
+@export var ground_pound_min_scale: float = 0.6
+@export var ground_pound_max_scale: float = 1.5
+@export var surge_web_strike_damage_scale: float = 1.25
+@export var surge_strike_shockwave_radius: float = 4.5
+@export var surge_landing_shockwave_radius: float = 4.0
+@export var surge_landing_shockwave_damage: float = 12.0

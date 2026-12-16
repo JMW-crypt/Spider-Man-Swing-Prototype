@@ -46,6 +46,18 @@ extends Resource
 @export var wall_reacquisition_cooldown: float = 0.3
 @export var preserve_double_jump_after_wall_jump: bool = true
 
+@export_group("Wall Sprint")
+# Hold the dodge button on a wall with stick input.
+@export var wall_sprint_speed: float = 24.0
+@export var wall_sprint_acceleration: float = 120.0
+@export_range(0.0, 1.0, 0.01) var wall_sprint_min_input: float = 0.3
+# Running off the top of a wall while sprinting: speed over the edge, and the
+# least upward speed kept (the sprint's own upward speed is kept if higher).
+@export var wall_sprint_vault_forward: float = 9.0
+@export var wall_sprint_vault_min_up: float = 12.0
+# A wall jump out of a sprint keeps this share of the tangent velocity.
+@export_range(0.0, 1.0, 0.01) var wall_sprint_jump_tangent_retention: float = 1.0
+
 @export_group("Safety")
 @export var wall_lost_grace_duration: float = 0.12
 @export var maximum_adhesion_correction_per_physics_tick: float = 0.18

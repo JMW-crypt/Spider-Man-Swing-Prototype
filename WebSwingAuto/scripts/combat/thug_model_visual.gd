@@ -369,7 +369,7 @@ func _update_speed() -> void:
 	else:
 		player.speed_scale = 1.0
 
-# Gunman raises his pistol at Spider-Man; everyone else flinches their spine
+# Gunman raises his pistol at the hero; everyone else flinches their spine
 # a little on a stagger. Both go through the procedural pose layer.
 func _update_aim(_delta: float) -> void:
 	if pose_modifier == null:

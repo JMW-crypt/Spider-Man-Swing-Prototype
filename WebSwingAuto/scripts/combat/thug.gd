@@ -1,8 +1,8 @@
 class_name Thug
 extends CharacterBody3D
 
-# Street thug in the Ultimate Spider-Man mould: telegraphs attacks, gets
-# knocked down and stands back up unless you web him while he's down.
+# Street thug: telegraphs attacks, gets knocked down and stands back up
+# unless you bind him with cable while he's down.
 
 enum Kind { BRAWLER, GUNMAN, BRUISER }
 enum State {
@@ -13,7 +13,7 @@ enum State {
 const ENEMY_LAYER := 4          # physics layer 3
 const WEB_SPLAT_SHADER = preload("res://shaders/web_splat.gdshader")
 const ThugModelVisualScript = preload("res://scripts/combat/thug_model_visual.gd")
-# USM threat bubbles: green = aware, yellow = winding up, red = hit incoming.
+# Threat bubbles: green = aware, yellow = winding up, red = hit incoming.
 const THREAT_GREEN := Color(0.35, 0.95, 0.35)
 const THREAT_YELLOW := Color(1.0, 0.86, 0.15)
 const THREAT_RED := Color(1.0, 0.22, 0.2)
@@ -43,6 +43,8 @@ var home := Vector3.ZERO
 var facing_yaw := 0.0
 var defeated_time := 0.0
 var flash_time := 0.0
+# True when the last hit was blocked by a bruiser's guard (unbounced Web Strike).
+var last_hit_guarded := false
 
 var visual_root: Node3D
 var torso: Node3D
@@ -209,6 +211,10 @@ func is_airborne_victim() -> bool:
 func is_defeated() -> bool:
 	return state == State.DEFEATED
 
+# Surge siphon: a thug who is down, bound up or held can be finished off.
+func is_siphonable() -> bool:
+	return state in [State.KNOCKDOWN, State.GETUP, State.WEBBED, State.HELD]
+
 func is_threatening() -> bool:
 	return state == State.WINDUP
 
@@ -225,6 +231,24 @@ func receive_hit(hit: Dictionary) -> void:
 	if state == State.DEFEATED:
 		return
 	var damage: float = float(hit.get("damage", 10.0))
+	last_hit_guarded = false
+	if (
+		kind == Kind.BRUISER
+		and hit.get("web_strike", false)
+		and not hit.get("breaks_guard", false)
+		and state != State.WEBBED
+		and not is_downed()
+		and not is_airborne_victim()
+	):
+		# Heavies guard an unbounced Web Strike: chip damage, no knockdown.
+		var guarded_damage: float = damage * float(hit.get("guard_damage_scale", 0.35))
+		if health - guarded_damage > 0.0:
+			health -= guarded_damage
+			flash_time = 0.08
+			last_hit_guarded = true
+			velocity.x = 0.0
+			velocity.z = 0.0
+			return
 	if state == State.WEBBED:
 		damage *= 1.25
 	health -= damage
@@ -265,7 +289,7 @@ func add_web(amount: float) -> void:
 	if state == State.DEFEATED:
 		return
 	if is_downed():
-		# The core USM rule: web a downed thug and he stays down.
+		# Bind a downed thug and he stays down.
 		_defeat()
 		return
 	web_amount = minf(web_amount + amount, 1.0)
@@ -273,6 +297,20 @@ func add_web(amount: float) -> void:
 		_release_token()
 		velocity = Vector3.ZERO
 		_set_state(State.WEBBED)
+
+# Surge siphon: finishes the thug off (no cable needed).
+func siphon() -> void:
+	if state == State.DEFEATED:
+		return
+	flash_time = 0.12
+	_defeat()
+
+# Form-swap burst: shoves a standing thug back with a short stagger.
+func push_back(push_velocity: Vector3) -> void:
+	if state in [State.IDLE, State.CHASE, State.WINDUP, State.ATTACK, State.RECOVER, State.STAGGER]:
+		_release_token()
+		velocity = push_velocity
+		_set_state(State.STAGGER)
 
 func yank_toward(target: Vector3, speed: float) -> void:
 	if state == State.DEFEATED:

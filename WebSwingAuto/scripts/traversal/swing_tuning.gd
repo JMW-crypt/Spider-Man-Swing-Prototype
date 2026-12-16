@@ -22,7 +22,7 @@ extends Resource
 @export var score_momentum_weight: float = 0.30
 @export var score_distance_weight: float = 0.25
 @export var direct_aim_score_tolerance: float = 0.18
-# Facing cone: anchors within web_facing_cone_degrees of where Spider-Man is
+# Facing cone: anchors within web_facing_cone_degrees of where the hero is
 # heading get web_facing_cone_bonus; between the cone and
 # web_facing_max_degrees they fade to -web_facing_cone_bonus; beyond that
 # (behind him) they're never picked. Stops grabs on buildings behind you or
@@ -104,9 +104,16 @@ extends Resource
 @export var release_boost_min_speed: float = 12.0
 @export var release_boost_forward: float = 3.0
 @export var release_boost_upward: float = 4.0
+# Timed release: letting go past the bottom of the arc while rising between
+# these angles above horizontal replaces the flat boost with a bigger one along
+# the velocity, plus a slightly longer jump-hold float.
+@export var perfect_release_min_degrees: float = 20.0
+@export var perfect_release_max_degrees: float = 60.0
+@export var perfect_release_boost: float = 9.0
+@export var perfect_release_jump_hold_bonus: float = 0.25
 
-@export_group("USM Extras")
-# Tap punch (E) while swinging for a burst of speed, as in Ultimate Spider-Man.
+@export_group("Swing Extras")
+# Tap punch (E) while swinging for a burst of speed.
 @export var swing_speed_boost: float = 11.0
 @export var swing_speed_boost_cooldown: float = 0.8
 # Holding Space after a jump lowers gravity while rising, for a higher jump.
@@ -118,7 +125,7 @@ extends Resource
 # Score bonus that keeps the current web target from flickering away.
 @export var web_target_stickiness: float = 0.12
 
-@export_group("USM Web Zip")
+@export_group("Line Zip")
 # L2+R2 (or double-click): forward burst toward where the camera faces.
 @export var web_zip_cooldown: float = 0.35
 @export var web_zip_burst_speed: float = 30.0
@@ -126,18 +133,18 @@ extends Resource
 @export_group("Controller Camera")
 @export var camera_stick_yaw_speed: float = 2.6
 @export var camera_stick_pitch_speed: float = 1.4
-# How far the right stick can tilt the camera up/down from the USM angle.
+# How far the right stick can tilt the camera up/down from the default angle.
 @export var camera_stick_pitch_limit: float = 0.3
-# How quickly the camera drifts back behind Spidey after you let go of the stick.
+# How quickly the camera drifts back behind the hero after you let go of the stick.
 @export var camera_recenter_speed: float = 1.2
 # While swinging, touching the right stick gives you the on-foot camera (same
 # turn rate and smoothing, no follow, no drift back) until the stick has been
 # idle this long; then the swing auto-follow takes over again.
 @export var camera_swing_manual_hold: float = 2.5
 
-@export_group("USM Camera")
-# From USM footage: the camera sits up high and looks down, about 20 degrees
-# while swinging and about 30 in street fights, so you read the street and the crowd.
+@export_group("Camera Framing")
+# The camera sits up high and looks down, about 20 degrees while swinging and
+# about 30 in street fights, so you read the street and the crowd.
 @export var camera_ground_pitch: float = 0.16
 @export var camera_swing_pitch: float = 0.26
 @export var camera_combat_pitch: float = 0.40
@@ -150,7 +157,7 @@ extends Resource
 @export var camera_max_pitch: float = 0.75
 
 @export_group("Camera Shake")
-# Short trauma-based jolts on hard landings and heavy hits (USM-style). Shake is
+# Short trauma-based jolts on hard landings and heavy hits Shake is
 # applied on top of the finished camera, so framing and control are untouched.
 @export var camera_shake_enabled := true
 @export var camera_shake_decay: float = 1.9           # trauma lost per second

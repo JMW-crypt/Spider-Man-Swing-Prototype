@@ -1,15 +1,15 @@
 extends SceneTree
 
-# FBX -> GLB converter for the Spider-Man animation pipeline (no Blender needed).
+# FBX -> GLB converter for the hero animation pipeline (no Blender needed).
 #
 #   Godot_v4.7.2-stable_win64.exe --headless --path WebSwingAuto ^
-#       -s tools/animation_pipeline/convert_spiderman_animations.gd
+#       -s tools/animation_pipeline/convert_hero_animations.gd
 #   (or run tools/animation_pipeline/convert_animations.bat)
 #
 # Reads every .fbx in
-#   res://assets/animations/spiderman/raw_mixamo/   (Mixamo downloads)
-#   res://assets/animations/spiderman/custom_fbx/   (Cascadeur exports)
-# and writes res://assets/animations/spiderman/godot_ready/<name>.glb with:
+#   res://assets/animations/hero/raw_mixamo/   (Mixamo downloads)
+#   res://assets/animations/hero/custom_fbx/   (Cascadeur exports)
+# and writes res://assets/animations/hero/godot_ready/<name>.glb with:
 #   * bones renamed from Mixamo ("mixamorig:LeftArm") to Godot's
 #     SkeletonProfileHumanoid names ("LeftUpperArm"), animation tracks updated;
 #   * one animation per file, named after the file; loops get a "_loop" suffix,
@@ -21,11 +21,11 @@ extends SceneTree
 # this script reads them straight from disk with FBXDocument.
 # It does not touch any gameplay script, scene or input mapping.
 
-const ROOT := "res://assets/animations/spiderman/"
+const ROOT := "res://assets/animations/hero/"
 const SOURCES := ["raw_mixamo", "custom_fbx"]
 const OUTPUT := ROOT + "godot_ready/"
 
-# Clip name (file name without "spiderman_" and extension) -> loops?
+# Clip name (file name without "hero_" and extension) -> loops?
 # Anything not listed falls back to keyword rules in should_loop().
 const CLIP_LOOPS := {
 	"ninja_run": true,
@@ -35,9 +35,8 @@ const CLIP_LOOPS := {
 	"air_dive": true,
 	"wall_cling": true,
 	"skid_stop": false,
-	"bagley_frontflip": false,
+	"signature_frontflip": false,
 	"3point_landing": false,
-	"base_rig": false,
 }
 
 # Mixamo bone -> SkeletonProfileHumanoid bone.
@@ -84,7 +83,7 @@ func run() -> void:
 				continue
 			convert_file(dir_path + file, folder)
 	var out := FileAccess.open(OUTPUT + "manifest.json", FileAccess.WRITE)
-	out.store_string(JSON.stringify({"generated_by": "convert_spiderman_animations.gd", "clips": manifest}, "\t"))
+	out.store_string(JSON.stringify({"generated_by": "convert_hero_animations.gd", "clips": manifest}, "\t"))
 	out.close()
 	print("Converted %d file(s), %d failure(s). Manifest: %s" % [manifest.size(), failures, OUTPUT + "manifest.json"])
 	quit(1 if failures > 0 else 0)
@@ -166,7 +165,7 @@ func verify_output(path: String) -> Dictionary:
 
 static func clip_name_for(file_name: String) -> String:
 	var base: String = file_name.get_basename().to_lower().replace(" ", "_").replace("-", "_")
-	return base.trim_prefix("spiderman_")
+	return base.trim_prefix("hero_")
 
 static func should_loop(clip: String) -> bool:
 	if CLIP_LOOPS.has(clip):
@@ -208,7 +207,7 @@ func convert_file(path: String, folder: String) -> void:
 		push_error("No scene generated for " + path)
 		failures += 1
 		return
-	scene.name = "spiderman_" + clip
+	scene.name = "hero_" + clip
 
 	var renamed: Dictionary = {}
 	for skeleton in scene.find_children("*", "Skeleton3D", true, false):
@@ -236,7 +235,7 @@ func convert_file(path: String, folder: String) -> void:
 					if renamed.has(bone):
 						anim.track_set_path(t, NodePath(track_path.substr(0, colon + 1) + String(renamed[bone])))
 			anim.loop_mode = Animation.LOOP_LINEAR if loops else Animation.LOOP_NONE
-			var new_name: String = "spiderman_" + clip + ("_loop" if loops else "")
+			var new_name: String = "hero_" + clip + ("_loop" if loops else "")
 			if names.size() > 1:
 				new_name += "_%d" % index
 			# get_animation_list() gives "library/name", or just "name" for the default library.
@@ -250,7 +249,7 @@ func convert_file(path: String, folder: String) -> void:
 				"frames_at_30fps": int(round(anim.length * 30.0)), "tracks": anim.get_track_count()})
 			index += 1
 
-	var out_path: String = OUTPUT + "spiderman_" + clip + ".glb"
+	var out_path: String = OUTPUT + "hero_" + clip + ".glb"
 	var gltf := GLTFDocument.new()
 	var gstate := GLTFState.new()
 	err = gltf.append_from_scene(scene, gstate)

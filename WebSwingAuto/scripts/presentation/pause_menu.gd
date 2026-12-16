@@ -1,7 +1,6 @@
 extends CanvasLayer
 
-# Start (PS2) / Esc (PC): pause the game and show the controls, as in USM's
-# pause menu. Runs while the tree is paused so it can unpause itself.
+# Start (PS2) / Esc (PC): pause the game and show the controls. Runs while the tree is paused so it can unpause itself.
 
 var panel: PanelContainer
 var controls_label: Label

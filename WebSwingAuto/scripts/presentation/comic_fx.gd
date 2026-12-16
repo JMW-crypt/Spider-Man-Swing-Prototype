@@ -3,7 +3,7 @@ extends Node3D
 
 # Cheap comic-book effects: onomatopoeia pop-ups, hit flashes, web strands
 # (the live swing web, lingering webs after release, combat web shots) and the
-# spider-sense warning. Everything is pooled; nothing allocates per hit.
+# reflex warning. Everything is pooled; nothing allocates per hit.
 
 const WORDS_LIGHT: Array[String] = ["POW!", "BAM!", "WHAP!", "SMAK!", "BIFF!"]
 const WORDS_HEAVY: Array[String] = ["WHAM!", "KRAK!", "THWACK!", "BOOM!", "SMASH!", "KA-POW!"]
@@ -29,10 +29,12 @@ var active_web_to := Vector3.ZERO
 var web_mesh := ImmediateMesh.new()
 var web_instance: MeshInstance3D
 var web_material: StandardMaterial3D
-var spider_sense: Label3D
-var spider_sense_time := 0.0
-var spider_sense_target: Node3D
+var reflex: Label3D
+var reflex_time := 0.0
+var reflex_target: Node3D
 var rng := RandomNumberGenerator.new()
+# Cable colour: amber in Flow, bright gold-white in Surge.
+var strand_color := HeroIdentity.LINE_FLOW
 
 func setup(view_camera: Camera3D) -> void:
 	camera = view_camera
@@ -83,17 +85,17 @@ func setup(view_camera: Camera3D) -> void:
 		add_child(flash)
 		flashes.append({"mesh": flash, "material": material, "age": 0.0, "life": 0.0, "size": 1.0})
 
-	spider_sense = Label3D.new()
-	spider_sense.text = "\\  |  /"
-	spider_sense.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	spider_sense.no_depth_test = true
-	spider_sense.pixel_size = 0.01
-	spider_sense.font_size = 72
-	spider_sense.outline_size = 16
-	spider_sense.modulate = Color(1.0, 0.95, 0.4, 1.0)
-	spider_sense.outline_modulate = Color(0.05, 0.02, 0.1, 1.0)
-	spider_sense.visible = false
-	add_child(spider_sense)
+	reflex = Label3D.new()
+	reflex.text = "\\  |  /"
+	reflex.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	reflex.no_depth_test = true
+	reflex.pixel_size = 0.01
+	reflex.font_size = 72
+	reflex.outline_size = 16
+	reflex.modulate = Color(1.0, 0.95, 0.4, 1.0)
+	reflex.outline_modulate = Color(0.05, 0.02, 0.1, 1.0)
+	reflex.visible = false
+	add_child(reflex)
 
 func pop_word(at: Vector3, heavy: bool = false, word: String = "", color: Color = Color(0, 0, 0, 0)) -> void:
 	if not words_enabled:
@@ -142,9 +144,12 @@ func set_active_web(enabled: bool, from: Vector3, to: Vector3) -> void:
 	active_web_from = from
 	active_web_to = to
 
-func trigger_spider_sense(target: Node3D, duration: float) -> void:
-	spider_sense_target = target
-	spider_sense_time = maxf(spider_sense_time, duration)
+func set_whip_mode(enabled: bool) -> void:
+	strand_color = HeroIdentity.line_color(enabled)
+
+func trigger_reflex(target: Node3D, duration: float) -> void:
+	reflex_target = target
+	reflex_time = maxf(reflex_time, duration)
 
 func _oldest(pool: Array[Dictionary]) -> Dictionary:
 	var best: Dictionary = pool[0]
@@ -197,14 +202,14 @@ func _process(delta: float) -> void:
 		mesh.scale = Vector3.ONE * lerpf(0.3, 1.5, t) * float(entry["size"])
 		material.albedo_color.a = 0.9 * (1.0 - t)
 
-	if spider_sense != null:
-		spider_sense_time -= delta
-		var sensing: bool = spider_sense_time > 0.0 and is_instance_valid(spider_sense_target)
-		spider_sense.visible = sensing
+	if reflex != null:
+		reflex_time -= delta
+		var sensing: bool = reflex_time > 0.0 and is_instance_valid(reflex_target)
+		reflex.visible = sensing
 		if sensing:
-			spider_sense.global_position = spider_sense_target.global_position + Vector3(0.0, 2.3, 0.0)
+			reflex.global_position = reflex_target.global_position + Vector3(0.0, 2.3, 0.0)
 			var pulse: float = 1.0 + 0.18 * sin(Time.get_ticks_msec() * 0.03)
-			spider_sense.scale = Vector3.ONE * pulse
+			reflex.scale = Vector3.ONE * pulse
 
 	_draw_strands(delta)
 
@@ -225,7 +230,7 @@ func _draw_strands(delta: float) -> void:
 		web_mesh.surface_set_color(Color(1.0, 1.0, 1.0, 0.0))
 		web_mesh.surface_add_vertex(eye + Vector3(0.0, -1000.0, 0.0))
 	if active_web_enabled:
-		_add_ribbon(active_web_from, active_web_to, 0.0, 0.075, Color(0.97, 0.98, 1.0, 1.0), eye)
+		_add_ribbon(active_web_from, active_web_to, 0.0, 0.075, Color(strand_color, 1.0), eye)
 	for strand in strands:
 		var t: float = float(strand["age"]) / float(strand["life"])
 		var to: Vector3 = strand["to"]
@@ -244,7 +249,7 @@ func _draw_strands(delta: float) -> void:
 			to,
 			float(strand["sag"]) * (0.4 + t),
 			float(strand["width"]),
-			Color(0.95, 0.97, 1.0, 0.95 * (1.0 - t)),
+			Color(strand_color, 0.95 * (1.0 - t)),
 			eye
 		)
 	web_mesh.surface_end()

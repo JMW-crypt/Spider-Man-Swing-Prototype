@@ -8,6 +8,8 @@ const TraversalMathScript = preload("res://scripts/traversal/traversal_math.gd")
 const WallCrawlTuningScript = preload("res://scripts/traversal/wall_crawl_tuning.gd")
 const WallCrawlControllerScript = preload("res://scripts/traversal/wall_crawl_controller.gd")
 const WallCrawlMathScript = preload("res://scripts/traversal/wall_crawl_math.gd")
+const WallSprintMathScript = preload("res://scripts/traversal/wall_sprint_math.gd")
+const SwingReleaseMathScript = preload("res://scripts/traversal/swing_release_math.gd")
 const WebZipSteeringScript = preload("res://scripts/traversal/web_zip_steering.gd")
 const CameraDiagonalSteeringScript = preload(
 	"res://scripts/traversal/camera_diagonal_steering.gd"
@@ -23,6 +25,8 @@ const ComicFxScript = preload("res://scripts/presentation/comic_fx.gd")
 const CombatControllerScript = preload("res://scripts/combat/combat_controller.gd")
 const CombatTuningScript = preload("res://scripts/combat/combat_tuning.gd")
 const CrimeSpawnerScript = preload("res://scripts/combat/crime_spawner.gd")
+const LockOnScript = preload("res://scripts/combat/lock_on.gd")
+const SuitTintScript = preload("res://scripts/presentation/suit_tint.gd")
 const SPEED_LINES_SHADER = preload("res://shaders/speed_lines.gdshader")
 const PauseMenuScript = preload("res://scripts/presentation/pause_menu.gd")
 const InputDisplayScript = preload("res://scripts/presentation/input_display.gd")
@@ -82,7 +86,7 @@ var help_expanded := false
 var sticky_web_anchor := Vector3.ZERO
 var sticky_web_body: Object = null
 var jump_hold_timer := 0.0
-# Controller support (PS2 Ultimate Spider-Man layout).
+# Controller support (PS2-style layout).
 var using_gamepad := false
 var camera_pitch_offset := 0.0
 var camera_wall_side_sign := 1.0
@@ -127,6 +131,8 @@ var camera_position_initialized := false
 var run_animation_phase: float = 0.0
 var run_animation_weight: float = 0.0
 var swing_pose_weight: float = 0.0
+# Surge tint for the procedural fallback hero (the Mixamo hero has its own).
+var fallback_suit_tint = SuitTintScript.new()
 var comic_fallback_original_materials: Dictionary = {}
 var comic_fallback_outline_instances: Array[MeshInstance3D] = []
 var comic_fallback_outline_material: ShaderMaterial
@@ -236,7 +242,7 @@ func _input(event):
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				if event.double_click:
-					usm_web_zip(event.position, Input.is_action_pressed("rear_web_target"))
+					auto_web_zip(event.position, Input.is_action_pressed("rear_web_target"))
 				else:
 					attach_web(event.position, Input.is_action_pressed("rear_web_target"))
 			elif not web_zip_active:
@@ -245,9 +251,12 @@ func _input(event):
 		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 			release_web()
 		elif event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			camera_orbit_offset += deg_to_rad(swing_tuning.camera_wheel_rotation_step)
+			# While hard-locked (V held) the wheel switches target instead of orbiting.
+			if not (combat != null and combat.lock_switch_with_wheel(-1.0)):
+				camera_orbit_offset += deg_to_rad(swing_tuning.camera_wheel_rotation_step)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			camera_orbit_offset -= deg_to_rad(swing_tuning.camera_wheel_rotation_step)
+			if not (combat != null and combat.lock_switch_with_wheel(1.0)):
+				camera_orbit_offset -= deg_to_rad(swing_tuning.camera_wheel_rotation_step)
 
 	# D-pad down (or F7) shows/hides the controller input display.
 	if event is InputEventJoypadButton and event.is_action_pressed("input_display_toggle"):
@@ -278,6 +287,9 @@ func _input(event):
 			camera_orbit_offset = 0.0
 			camera_pitch_offset = 0.0
 
+func _process(delta: float) -> void:
+	fallback_suit_tint.step(delta)
+
 func _physics_process(delta):
 	if player == null:
 		return
@@ -302,7 +314,8 @@ func _physics_process(delta):
 		and not web_zip_active
 		and Input.is_action_just_pressed("swing_jump")
 	):
-		# PS2 USM: X while swinging lets go with a hop.
+		# Controller: X while swinging lets go with a hop (a timed one is boosted).
+		apply_perfect_release()
 		release_web()
 		player.velocity.y = maxf(player.velocity.y, 0.0) + swing_tuning.jump_force * 0.55
 		jumps_remaining = 1
@@ -512,13 +525,24 @@ func update_active_wall_traversal(
 		set_traversal_state(TraversalState.AIRBORNE, "ledge")
 		vault_if_cresting(ledge_normal)
 		return false
+	# Wall sprint: hold the dodge button with stick input (dodge itself never
+	# fires on a wall). A wall run turns into a crawl so the sprint can take over.
+	var sprint_held: bool = WallSprintMathScript.is_sprinting(
+		Input.is_action_pressed("combat_dodge"),
+		crawl_input,
+		wall_crawl_tuning.wall_sprint_min_input
+	)
+	if sprint_held and wall_crawl_controller.mode == WallCrawlControllerScript.Mode.WALL_RUN:
+		wall_crawl_controller.run_to_crawl()
+		set_traversal_state(TraversalState.WALL_CRAWLING, "wall_sprint")
 	if not wall_crawl_controller.update_motion(
 		player,
 		candidate,
 		crawl_input,
 		Input.is_action_pressed("wall_traverse"),
 		delta,
-		wall_crawl_tuning
+		wall_crawl_tuning,
+		sprint_held
 	):
 		wall_crawl_controller.exit(player, wall_crawl_tuning, "unsupported_corner")
 		set_traversal_state(TraversalState.AIRBORNE, "unsupported_corner")
@@ -917,14 +941,15 @@ func handle_player_movement(delta: float, allow_jump: bool = true):
 		)
 
 	if player.is_on_floor():
-		var target_velocity: Vector3 = desired_direction * swing_tuning.ground_speed
+		var ground_scale: float = combat.ground_speed_scale() if combat != null else 1.0
+		var target_velocity: Vector3 = desired_direction * swing_tuning.ground_speed * ground_scale
 		player.velocity.x = move_toward(player.velocity.x, target_velocity.x, swing_tuning.ground_acceleration * delta)
 		player.velocity.z = move_toward(player.velocity.z, target_velocity.z, swing_tuning.ground_acceleration * delta)
 	else:
 		var target_air_velocity: Vector3 = desired_direction * swing_tuning.air_speed
 		player.velocity.x = move_toward(player.velocity.x, target_air_velocity.x, swing_tuning.air_acceleration * delta)
 		player.velocity.z = move_toward(player.velocity.z, target_air_velocity.z, swing_tuning.air_acceleration * delta)
-		# Hold Space for a higher jump (USM: "hold for more distance").
+		# Hold Space for a higher jump ("hold for more distance").
 		var gravity_scale := 1.0
 		if (
 			jump_hold_timer > 0.0
@@ -940,6 +965,23 @@ func handle_player_movement(delta: float, allow_jump: bool = true):
 		player.is_on_floor(),
 		jumps_remaining
 	)
+	# Black suit: holding jump on the ground charges a leap that launches on
+	# release. The red suit never enters this branch (its jump is instant).
+	var charged_leap_scale := 0.0
+	if (
+		combat != null
+		and allow_jump
+		and not (combat.consumes_jump() or swing_jump_consumed)
+		and combat.is_charged_leap_context(player.is_on_floor())
+	):
+		charged_leap_scale = combat.charged_leap_step(
+			delta,
+			Input.is_action_pressed("jump"),
+			Input.is_action_just_pressed("jump")
+		)
+		allow_jump = false
+	elif combat != null:
+		combat.charged_leap_cancel()
 	if (combat != null and combat.consumes_jump()) or swing_jump_consumed:
 		allow_jump = false
 	if (
@@ -954,6 +996,13 @@ func handle_player_movement(delta: float, allow_jump: bool = true):
 			"jump" if player.is_on_floor() else "double_jump"
 		)
 		player.velocity.y = swing_tuning.jump_force
+		jump_hold_timer = swing_tuning.jump_hold_time
+		jumps_remaining -= 1
+	if charged_leap_scale > 0.0 and space_action == WallCrawlMathScript.SPACE_ACTION_JUMP:
+		# Released charged leap: higher, and carried along the stick direction.
+		space_context_action = "jump"
+		player.velocity.y = swing_tuning.jump_force * charged_leap_scale
+		player.velocity += desired_direction * swing_tuning.air_speed * (charged_leap_scale - 1.0)
 		jump_hold_timer = swing_tuning.jump_hold_time
 		jumps_remaining -= 1
 
@@ -995,12 +1044,12 @@ func handle_gamepad_web_input(delta: float):
 	var rear := Input.is_action_pressed("rear_web_target")
 	if Input.is_action_just_pressed("web_swing"):
 		if Input.is_action_pressed("combat_web"):
-			usm_web_zip(aim, rear)
+			auto_web_zip(aim, rear)
 		else:
 			attach_web(aim, rear)
 		swing_hold_retry = 0.15
 	elif Input.is_action_just_pressed("combat_web") and Input.is_action_pressed("web_swing"):
-		usm_web_zip(aim, rear)
+		auto_web_zip(aim, rear)
 	elif (
 		Input.is_action_pressed("web_swing")
 		and not Input.is_action_pressed("combat_web")
@@ -1009,7 +1058,7 @@ func handle_gamepad_web_input(delta: float):
 		and not player.is_on_floor()
 		and swing_hold_retry <= 0.0
 	):
-		# Holding R2 keeps looking for something to swing from, like USM.
+		# Holding R2 keeps looking for something to swing from, as well.
 		swing_hold_retry = 0.15
 		attach_web(aim, rear)
 	if Input.is_action_just_released("web_swing") and web_active and not web_zip_active:
@@ -1019,7 +1068,7 @@ func handle_gamepad_web_input(delta: float):
 # Web zip (L2+R2, or double-click): a quick forward burst in the direction
 # the camera faces. It never pulls you to a building, so it chains freely
 # through open air and never takes over the web you release with R2.
-func usm_web_zip(_screen_position: Vector2 = Vector2.ZERO, _rear_shot: bool = false):
+func auto_web_zip(_screen_position: Vector2 = Vector2.ZERO, _rear_shot: bool = false):
 	if camera == null or player == null or web_zip_cooldown > 0.0:
 		return
 	web_zip_cooldown = swing_tuning.web_zip_cooldown
@@ -1176,7 +1225,7 @@ func find_web_target(screen_position: Vector2, rear_shot: bool = false) -> Dicti
 	telemetry_candidate_score = -1.0
 	return {}
 
-# The anchor a USM swing wants: ahead along the heading and well above, at the
+# The anchor a swing wants: ahead along the heading and well above, at the
 # scoring's preferred height/distance. Each nearby building offers the point on
 # itself closest to this, so walls running alongside you give an anchor ahead.
 func web_ideal_anchor_point(origin: Vector3) -> Vector3:
@@ -1199,7 +1248,7 @@ func _closest_box_point(point: Vector3, center: Vector3, axis_x: Vector3, axis_y
 			z = half.z if z >= 0.0 else -half.z
 	return center + axis_x * x + axis_y * y + axis_z * z
 
-# Where Spider-Man is heading, flat: his travel direction when moving fast
+# Where the hero is heading, flat: their travel direction when moving fast
 # (that's also where his body faces mid-swing), else the way he's facing.
 func get_web_facing_direction() -> Vector3:
 	var horizontal := Vector3(player.velocity.x, 0.0, player.velocity.z)
@@ -1555,7 +1604,7 @@ func release_web(update_traversal_state: bool = true):
 		telemetry_release_velocity = player.velocity
 		jumps_remaining = 2
 		if comic_fx != null:
-			# USM-style lingering web: the strand droops and fades after release.
+			# Lingering line: the strand droops and fades after release.
 			comic_fx.add_strand(get_web_origin(), web_anchor, 0.8, 1.2)
 			comic_fx.set_active_web(false, Vector3.ZERO, Vector3.ZERO)
 	web_active = false
@@ -1643,6 +1692,8 @@ func limit_swing_speed(delta: float):
 func apply_release_boost():
 	if not web_active or web_zip_active or player == null:
 		return
+	if apply_perfect_release():
+		return
 	var speed: float = player.velocity.length()
 	if speed < swing_tuning.release_boost_min_speed or player.velocity.y < -5.0:
 		return
@@ -1650,6 +1701,38 @@ func apply_release_boost():
 	if horizontal.length_squared() > 0.0001:
 		player.velocity += horizontal.normalized() * swing_tuning.release_boost_forward
 	player.velocity.y += swing_tuning.release_boost_upward
+
+# Timed release: past the bottom of the arc and rising inside the perfect
+# window gives the bigger boost along the velocity, a pop and a longer float.
+# Returns true when it applied (the flat release boost is then skipped).
+func apply_perfect_release() -> bool:
+	if not web_active or web_zip_active or player == null:
+		return false
+	if player.velocity.length() < swing_tuning.release_boost_min_speed:
+		return false
+	var quality: float = SwingReleaseMathScript.release_quality(
+		player.velocity,
+		get_rope_physics_origin() - web_anchor,
+		swing_tuning.perfect_release_min_degrees,
+		swing_tuning.perfect_release_max_degrees
+	)
+	if quality <= 0.0:
+		return false
+	player.velocity = SwingReleaseMathScript.boosted_velocity(
+		player.velocity, quality, swing_tuning.perfect_release_boost
+	)
+	jump_hold_timer = SwingReleaseMathScript.jump_hold_duration(
+		swing_tuning.jump_hold_time, swing_tuning.perfect_release_jump_hold_bonus, quality
+	)
+	if comic_fx != null:
+		comic_fx.hit_flash(player.global_position + Vector3.UP * 0.9, 1.1)
+		comic_fx.pop_word(
+			player.global_position + Vector3.UP * 2.2,
+			false,
+			HeroIdentity.POP_PERFECT_RELEASE,
+			HeroIdentity.GOLD_WHITE
+		)
+	return true
 
 func toggle_swing_solver():
 	if swing_solver is PendulumRopeSolverScript:
@@ -1737,6 +1820,8 @@ func update_character_animation(delta: float):
 		var crawl_speed: float = wall_crawl_controller.tangent_velocity.length()
 		if crawl_speed > 0.15:
 			run_animation_phase += delta * crawl_speed * 1.2
+		if wall_crawl_controller.sprinting:
+			target_run_weight = clampf(crawl_speed / maxf(wall_crawl_tuning.wall_sprint_speed, 0.01), 0.0, 1.0)
 	elif player.is_on_floor() and not web_active:
 		target_run_weight = clampf(horizontal_speed / swing_tuning.ground_speed, 0.0, 1.0)
 	var blend := 1.0 - exp(-8.0 * delta)
@@ -1794,7 +1879,7 @@ func update_character_animation(delta: float):
 	)
 	if mixamo_hero_presentation != null:
 		var wall_mode := "none"
-		if wall_running:
+		if wall_running or (wall_crawling and wall_crawl_controller.sprinting):
 			wall_mode = "wall_run"
 		elif wall_crawling:
 			wall_mode = "wall_crawl"
@@ -1918,7 +2003,16 @@ func vault_if_cresting(wall_normal: Vector3) -> void:
 	if player.velocity.y < 0.5 or wall_normal.length_squared() < 0.01:
 		return
 	var over: Vector3 = -Vector3(wall_normal.x, 0.0, wall_normal.z).normalized()
-	player.velocity = over * 6.0 + Vector3.UP * maxf(player.velocity.y, 7.0)
+	# A sprint off the top keeps its upward speed (momentum vault).
+	player.velocity = WallSprintMathScript.vault_velocity(
+		player.velocity.y,
+		over,
+		wall_crawl_controller.exit_was_sprint,
+		6.0,
+		7.0,
+		wall_crawl_tuning.wall_sprint_vault_forward,
+		wall_crawl_tuning.wall_sprint_vault_min_up
+	)
 	if mixamo_hero_presentation != null:
 		mixamo_hero_presentation.trigger_ledge_vault()
 
@@ -1977,7 +2071,28 @@ func update_camera(delta: float):
 		camera_manual_timer = maxf(camera_manual_timer - delta, 0.0)
 	# Swinging with the right stick in use (or just released): on-foot camera feel.
 	var swing_manual: bool = web_active and camera_manual_timer > 0.0
-	if absf(look.x) > 0.0:
+	# --- Lock-on camera: with a hard lock on foot or in the air (never while
+	# swinging) the yaw eases toward the target, rate limited. Right-stick X then
+	# switches targets instead; pitch stays manual.
+	var lock_point := Vector3.INF
+	if combat != null and not web_active and not wall_crawl_controller.active:
+		lock_point = combat.get_lock_camera_point()
+	if (
+		lock_point != Vector3.INF
+		and Vector2(lock_point.x - player.global_position.x, lock_point.z - player.global_position.z).length() > 1.0
+	):
+		camera_orbit_offset = wrapf(
+			camera_orbit_offset + LockOnScript.yaw_step(
+				camera_follow_yaw + camera_orbit_offset,
+				LockOnScript.yaw_to_target(player.global_position, lock_point),
+				combat_tuning.lock_camera_yaw_rate,
+				combat_tuning.lock_camera_smoothing,
+				delta
+			),
+			-PI,
+			PI
+		)
+	elif absf(look.x) > 0.0:
 		camera_orbit_offset -= look.x * swing_tuning.camera_stick_yaw_speed * delta
 	elif web_active and not swing_manual and player.velocity.length() > 4.0:
 		# Swinging only: let go of the stick and the camera drifts back behind
@@ -2072,7 +2187,7 @@ func update_camera(delta: float):
 		if absf(side_speed) > 1.0:
 			camera_wall_side_sign = -signf(side_speed)
 		target_camera_yaw += swing_tuning.camera_wall_side_angle * camera_wall_side_sign
-	# USM's swing camera trails gently behind instead of snapping to every arc.
+	# The swing camera trails gently behind instead of snapping to every arc.
 	var yaw_smoothing: float = (
 		swing_tuning.camera_swing_yaw_smoothing
 		if web_active and not swing_manual
@@ -2093,7 +2208,7 @@ func update_camera(delta: float):
 	var fov_blend: float = 1.0 - exp(-swing_tuning.camera_fov_smoothing * delta)
 	camera.fov = lerpf(camera.fov, target_fov, fov_blend)
 
-	# USM framing: close behind and a little above, Spidey large in frame.
+	# Framing: close behind and a little above, the hero large in frame.
 	var camera_height_offset: float = swing_tuning.default_camera_height
 	var target_distance: float = swing_tuning.default_camera_distance
 	if wall_crawl_controller.active:
@@ -2154,6 +2269,8 @@ func update_camera(delta: float):
 # Hard landings shake the camera in proportion to how fast you came down.
 func on_player_landed(fall_speed: float) -> void:
 	last_landing_fall_speed = fall_speed
+	if combat != null:
+		combat.on_player_landed(fall_speed)
 	var minimum: float = swing_tuning.landing_shake_min_fall_speed
 	if fall_speed <= minimum:
 		return
@@ -2345,51 +2462,57 @@ func create_player():
 	upper_body.name = "UpperBody"
 	procedural_hero_root.add_child(upper_body)
 
-	var suit_blue := StandardMaterial3D.new()
-	suit_blue.albedo_color = Color(0.035, 0.10, 0.42)
-	suit_blue.metallic = 0.22
-	suit_blue.roughness = 0.42
+	# Charcoal trim (legs), teal body (torso, arms, head), amber chest band.
+	var suit_trim := StandardMaterial3D.new()
+	suit_trim.albedo_color = HeroIdentity.CHARCOAL
+	suit_trim.metallic = 0.22
+	suit_trim.roughness = 0.42
 
-	var suit_red := StandardMaterial3D.new()
-	suit_red.albedo_color = Color(0.72, 0.025, 0.045)
-	suit_red.metallic = 0.12
-	suit_red.roughness = 0.38
+	var suit_body := StandardMaterial3D.new()
+	suit_body.albedo_color = HeroIdentity.TEAL
+	suit_body.metallic = 0.12
+	suit_body.roughness = 0.38
 
-	var eye_white := StandardMaterial3D.new()
-	eye_white.albedo_color = Color(0.92, 0.98, 1.0)
-	eye_white.emission_enabled = true
-	eye_white.emission = Color(0.25, 0.42, 0.60)
-	eye_white.emission_energy_multiplier = 1.8
+	var suit_accent := StandardMaterial3D.new()
+	suit_accent.albedo_color = HeroIdentity.AMBER
+	suit_accent.metallic = 0.12
+	suit_accent.roughness = 0.38
 
-	add_hero_part(upper_body, "Torso", Vector3(0.85, 1.0, 0.46), Vector3(0.0, 0.34, 0.0), suit_blue)
-	add_hero_part(upper_body, "Chest", Vector3(0.91, 0.39, 0.50), Vector3(0.0, 0.58, -0.01), suit_red)
+	var lens_amber := StandardMaterial3D.new()
+	lens_amber.albedo_color = HeroIdentity.AMBER
+	lens_amber.emission_enabled = true
+	lens_amber.emission = HeroIdentity.AMBER
+	lens_amber.emission_energy_multiplier = 1.6
+
+	add_hero_part(upper_body, "Torso", Vector3(0.85, 1.0, 0.46), Vector3(0.0, 0.34, 0.0), suit_body)
+	add_hero_part(upper_body, "Chest", Vector3(0.91, 0.39, 0.50), Vector3(0.0, 0.58, -0.01), suit_accent)
 	left_leg_pivot = create_limb_pivot(
 		procedural_hero_root,
 		"LeftLeg",
 		Vector3(-0.22, -0.16, 0.0),
 		Vector3(0.29, 0.92, 0.31),
-		suit_blue
+		suit_trim
 	)
 	right_leg_pivot = create_limb_pivot(
 		procedural_hero_root,
 		"RightLeg",
 		Vector3(0.22, -0.16, 0.0),
 		Vector3(0.29, 0.92, 0.31),
-		suit_blue
+		suit_trim
 	)
 	left_arm_pivot = create_limb_pivot(
 		upper_body,
 		"LeftArm",
 		Vector3(-0.57, 0.71, 0.0),
 		Vector3(0.25, 0.92, 0.27),
-		suit_red
+		suit_body
 	)
 	right_arm_pivot = create_limb_pivot(
 		upper_body,
 		"RightArm",
 		Vector3(0.57, 0.71, 0.0),
 		Vector3(0.25, 0.92, 0.27),
-		suit_red
+		suit_body
 	)
 	hand_attachment = Node3D.new()
 	hand_attachment.name = "WebHandAttachment"
@@ -2402,11 +2525,11 @@ func create_player():
 	head_mesh.height = 0.68
 	head.mesh = head_mesh
 	head.position = Vector3(0.0, 1.05, 0.0)
-	head.material_override = suit_red
+	head.material_override = suit_body
 	upper_body.add_child(head)
 
-	add_hero_part(upper_body, "LeftEye", Vector3(0.14, 0.22, 0.035), Vector3(-0.12, 1.10, -0.31), eye_white)
-	add_hero_part(upper_body, "RightEye", Vector3(0.14, 0.22, 0.035), Vector3(0.12, 1.10, -0.31), eye_white)
+	add_hero_part(upper_body, "LeftEye", Vector3(0.14, 0.22, 0.035), Vector3(-0.12, 1.10, -0.31), lens_amber)
+	add_hero_part(upper_body, "RightEye", Vector3(0.14, 0.22, 0.035), Vector3(0.12, 1.10, -0.31), lens_amber)
 
 	add_child(player)
 	mixamo_hero_presentation = MixamoHeroPresentationScript.new()
@@ -2531,6 +2654,10 @@ func set_comic_visual_mode(enabled: bool) -> void:
 		comic_environment if enabled else current_environment
 	)
 	apply_comic_city_visuals(enabled)
+	# Restore the fallback hero's suit colours before materials are swapped
+	# (toon materials copy colours from their source), then tint again.
+	var kept_fallback_tint: float = fallback_suit_tint.amount
+	fallback_suit_tint.apply(0.0)
 	if mixamo_hero_presentation != null:
 		mixamo_hero_presentation.set_comic_visual_mode(
 			enabled,
@@ -2538,7 +2665,21 @@ func set_comic_visual_mode(enabled: bool) -> void:
 		)
 	else:
 		apply_comic_fallback_visuals(enabled)
+	if procedural_hero_root != null:
+		fallback_suit_tint.register_tree(procedural_hero_root, ["LeftEye", "RightEye"])
+	fallback_suit_tint.apply(kept_fallback_tint)
 	update_comic_visual_label()
+
+# Flow / Surge look. Both heroes are driven so the tint survives F4 and a
+# missing Mixamo model: the Mixamo hero tweens its own materials, the procedural
+# fallback darkens its suit materials (eyes stay white).
+func apply_suit_visual(surge: bool, immediate: bool = false) -> void:
+	var seconds: float = combat_tuning.suit_tint_time if combat_tuning != null else 0.15
+	if mixamo_hero_presentation != null:
+		mixamo_hero_presentation.set_suit_surge(surge, seconds, immediate)
+	if procedural_hero_root != null:
+		fallback_suit_tint.register_tree(procedural_hero_root, ["LeftEye", "RightEye"])
+	fallback_suit_tint.set_target(surge, seconds, immediate)
 
 func apply_comic_city_visuals(enabled: bool) -> void:
 	if city_streamer != null:
@@ -2694,23 +2835,25 @@ func update_help_text():
 func get_controls_text() -> String:
 	if using_gamepad:
 		return (
-			"PS2 ULTIMATE SPIDER-MAN LAYOUT\n"
+			"CONTROLLER LAYOUT\n"
 			+ "Left stick / D-pad: move | Right stick: look (R3 recentre)\n"
 			+ "X: jump / double jump (hold = higher)\n"
-			+ "Circle: wall crawl | in a fight: web shot (3 webs up a thug, 1 keeps a downed thug down)\n"
-			+ "Square: punch / speed boost (while swinging)\n"
-			+ "Triangle: kick / climb web (while swinging)\n"
-			+ "L2: web attacks (tap = web shot; L2+Square bash, L2+Triangle yank kick, L2+Circle web dive, L2+back toss)\n"
-			+ "R2: web swing | L2+R2: web zip\n"
-			+ "R1: grab a thug, R1 again to throw (toward the left stick) | L1: dodge\n"
+			+ "Circle: wall crawl | in a fight: line shot (3 shots bind a thug, 1 keeps a downed thug down)\n"
+			+ "Square: punch | while swinging: speed boost, or SWING KICK if an enemy is ahead\n"
+			+ "Triangle: kick / climb line (while swinging)\n"
+			+ "L2: line attacks (tap = line shot; hold = lock on, flick right stick to switch target; L2+Square bash, L2+Triangle yank kick, L2+back toss)\n"
+			+ "L2+Circle: LINE STRIKE (also from a swing or a wall); press X just before contact to bounce and chain | L2+R2: line zip\n"
+			+ "L3: switch form (Flow / Surge). Surge: slow wide attacks, armor, L2 whip lash, hold X = charged leap, Triangle in the air = ground pound, R1 on a downed thug = siphon\n"
+			+ "R2: line swing | R1: grab a thug, R1 again to throw (toward the left stick) | L1: dodge (on a wall: hold L1 + stick = wall sprint)\n"
 			+ "Start: pause | D-pad down: show/hide input display | X while swinging lets go with a hop"
 		)
 	return (
-		"MOVE  WASD | Space: jump (hold = higher), double jump, climb web, wall jump\n"
-		+ "WEB  Hold/release left mouse: swing | Double-click: web zip | Q + click: web behind | Right mouse: let go\n"
-		+ "SWING  E: speed boost | Space: climb web | F: web to nearby wall | walls grab automatically\n"
-		+ "FIGHT  E: punch combo | C: launcher kick (then Space to follow) / air: dive kick | Shift: dodge\n"
-		+ "WEB FIGHT  V (or F in a fight): web shot (web downed thugs) | V+E: yank & bash | V+C: yank & kick | V+F: web dive | V+S: yank & toss | G: grab, G again to throw\n"
+		"MOVE  WASD | Space: jump (hold = higher), double jump, climb line, wall jump\n"
+		+ "LINE  Hold/release left mouse: swing | Double-click: line zip | Q + click: line behind | Right mouse: let go\n"
+		+ "SWING  E: speed boost (or swing kick with an enemy ahead) | let go while rising for a timed boost | Space: climb line | F: line to nearby wall | walls grab automatically\n"
+		+ "FIGHT  E: punch combo | C: launcher kick (then Space to follow) / air: dive kick | Shift: dodge (on a wall: hold Shift + move = wall sprint)\n"
+		+ "LINE FIGHT  V (or F in a fight): line shot (bind downed thugs) | hold V: lock on (mouse wheel switches target) | V+E: yank & bash | V+C: yank & kick | V+F: line strike (also from a swing or wall; Space just before contact bounces) | V+S: yank & toss | G: grab, G again to throw\n"
+		+ "FORM  Tab: Flow / Surge | Surge: V whip lash, hold Space = charged leap, C in the air = ground pound, G on a downed thug = siphon\n"
 		+ "Mouse wheel: orbit camera | R: reset | Esc: pause | F3: telemetry | F4: visual mode | F5: swing solver | F6: shadows | F7: input display | H: hide
 "
 		+ "SCREEN  F11: fullscreen | F8: 3D render resolution | F9: TV safe area"

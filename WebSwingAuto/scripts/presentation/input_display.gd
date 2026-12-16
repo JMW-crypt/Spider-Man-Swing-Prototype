@@ -2,7 +2,7 @@ extends Control
 
 # On-screen controller overlay for recordings: a PS2-style pad that lights up
 # whatever is physically pressed on the first connected controller, plus a
-# short log of recent presses translated to their Ultimate Spider-Man meaning.
+# short log of recent presses translated to their in-game meaning.
 # Reads raw joypad state (not the InputMap), so it shows exactly what was hit.
 
 const TRIGGER_THRESHOLD := 0.5
@@ -21,7 +21,7 @@ const COLOR_CIRCLE := Color(1.0, 0.35, 0.38)
 const COLOR_SQUARE := Color(1.0, 0.5, 0.85)
 const COLOR_TRIANGLE := Color(0.35, 0.95, 0.6)
 
-# What each button means in the PS2 USM layout (see tests/test_controller_layout.gd).
+# What each button means in the PS2-style layout (see tests/test_controller_layout.gd).
 const BUTTON_NAMES := {
 	JOY_BUTTON_A: "X",
 	JOY_BUTTON_B: "O",
@@ -40,19 +40,20 @@ const BUTTON_NAMES := {
 }
 const BUTTON_MEANINGS := {
 	JOY_BUTTON_A: "JUMP",
-	JOY_BUTTON_B: "WALL / WEB SHOT",
+	JOY_BUTTON_B: "WALL / LINE SHOT",
 	JOY_BUTTON_X: "PUNCH / BOOST",
-	JOY_BUTTON_Y: "KICK / CLIMB WEB",
+	JOY_BUTTON_Y: "KICK / CLIMB LINE",
 	JOY_BUTTON_LEFT_SHOULDER: "DODGE",
 	JOY_BUTTON_RIGHT_SHOULDER: "GRAB / THROW",
 	JOY_BUTTON_START: "PAUSE",
 	JOY_BUTTON_BACK: "SELECT",
+	JOY_BUTTON_LEFT_STICK: "FORM SWITCH",
 	JOY_BUTTON_RIGHT_STICK: "RECENTRE CAMERA",
 }
 const L2_MEANINGS := {
 	JOY_BUTTON_X: "YANK & BASH",
 	JOY_BUTTON_Y: "YANK & KICK",
-	JOY_BUTTON_B: "WEB DIVE",
+	JOY_BUTTON_B: "LINE STRIKE",
 }
 
 var device := -1
@@ -107,7 +108,7 @@ func _poll() -> void:
 	elif not r2_down and r2_was_down:
 		add_log("R2 released  LET GO")
 	if l2_down and not l2_was_down and not r2_down:
-		add_log("L2  WEB (shot / modifier)")
+		add_log("L2  LINE (shot / modifier)")
 	l2_was_down = l2_down
 	r2_was_down = r2_down
 	var expired := press_log.filter(func(entry): return clock - entry["time"] > LOG_LIFETIME)
@@ -130,7 +131,7 @@ func describe_button(button: int, l2_held: bool) -> String:
 	return ("%s  %s" % [button_name, BUTTON_MEANINGS.get(button, "")]).strip_edges()
 
 func describe_r2_press(l2_held: bool) -> String:
-	return "L2+R2  WEB ZIP" if l2_held else "R2  SWING"
+	return "L2+R2  LINE ZIP" if l2_held else "R2  SWING"
 
 func add_log(text: String) -> void:
 	press_log.push_front({"text": text.strip_edges(), "time": clock})

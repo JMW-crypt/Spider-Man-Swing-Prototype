@@ -1,7 +1,7 @@
 ﻿class_name MixamoHeroPresentation
 extends Node3D
 
-const CHARACTER_SCENE_PATH := "res://local_reference/Character/mixamo/spiderman_for_mixamo.fbx"
+const CHARACTER_SCENE_PATH := "res://local_reference/Character/Ch44_nonPBR.fbx"
 # The body mesh is renamed to this on load so code and tests don't depend on
 # whatever the imported model called it ("Ch44", "unamed", ...).
 const BODY_MESH_NAME := "HeroBody"
@@ -71,18 +71,18 @@ const CLIP_RETIME := {
 	"sh_knee_combo": ["motion", 1.0],
 	"sh_getting_thrown": ["motion", 1.2],
 }
-# Clips from the animation pipeline (assets/animations/spiderman/godot_ready/).
+# Clips from the animation pipeline (assets/animations/hero/godot_ready/).
 # Bones there use Godot humanoid names; they're mapped back to this rig's Mixamo
 # names at load. Missing files are skipped and the older clips stay in use.
-const PIPELINE_ROOT := "res://assets/animations/spiderman/godot_ready/"
-const PipelineConverterScript = preload("res://tools/animation_pipeline/convert_spiderman_animations.gd")
+const PIPELINE_ROOT := "res://assets/animations/hero/godot_ready/"
+const PipelineConverterScript = preload("res://tools/animation_pipeline/convert_hero_animations.gd")
 const PIPELINE_SOURCES := {
 	# clip name: [file, loops, speed]
-	"pipe_ninja_idle": ["spiderman_ninja_idle.glb", true, 1.0],
-	"pipe_crouched_idle": ["spiderman_crouched_idle.glb", true, 1.0],
-	"pipe_jog": ["spiderman_jog.glb", true, 1.0],
-	"pipe_ninja_run": ["spiderman_ninja_run.glb", true, 1.0],
-	"pipe_skid_stop": ["spiderman_skid_stop.glb", false, 1.3],
+	"pipe_ninja_idle": ["hero_ninja_idle.glb", true, 1.0],
+	"pipe_crouched_idle": ["hero_crouched_idle.glb", true, 1.0],
+	"pipe_jog": ["hero_jog.glb", true, 1.0],
+	"pipe_ninja_run": ["hero_ninja_run.glb", true, 1.0],
+	"pipe_skid_stop": ["hero_skid_stop.glb", false, 1.3],
 }
 const SKID_STOP_STATE := "skid_stop"
 const CROUCH_IDLE_STATE := "crouch_idle"
@@ -100,12 +100,15 @@ const COMBAT_CLIP_TIME_FACTOR := 1.4
 # Low Crawl laid flat against the wall: hips centred on the body, belly to the wall.
 const WALL_CRAWL_BODY_OFFSET := Vector3(0.0, 0.0, 0.45)
 const CHARACTER_ROOT_OFFSET := Vector3(0.0, -0.95, 0.0)
-# Plain two-tone suit painted onto the stand-in model (no logo, no pattern):
-# red upper body and head, blue from the waist down, blue gloves.
-const SUIT_ENABLED := false
-const SUIT_RED := Color(0.82, 0.07, 0.09)
-const SUIT_BLUE := Color(0.08, 0.20, 0.78)
+# Plain painted outfit on the stock Mixamo model (no logo, no pattern): teal
+# body, amber gloves and belt, charcoal boots. Colours come from HeroIdentity.
+const SUIT_ENABLED := true
+const SUIT_BODY := HeroIdentity.TEAL
+const SUIT_ACCENT := HeroIdentity.AMBER
+const SUIT_TRIM := HeroIdentity.CHARCOAL
 const SUIT_WAIST_HEIGHT := 0.5     # fraction of body height, measured in the rest pose
+const SUIT_BELT_HALF_BAND := 0.025 # belt thickness either side of the waist
+const SUIT_BOOT_HEIGHT := 0.07     # fraction of body height where the boots end
 const SUIT_GLOVE_REACH := 0.78     # fraction of half arm span where the gloves start
 const TRAVERSAL_STATES := [
 	"idle",
@@ -132,6 +135,7 @@ const ComicVisualTuningScript = preload(
 const ProceduralPoseModifierScript = preload(
 	"res://scripts/presentation/procedural_pose_modifier.gd"
 )
+const SuitTintScript = preload("res://scripts/presentation/suit_tint.gd")
 const POSE_LIMBS := ["right_arm", "left_arm", "right_leg", "left_leg"]
 
 var character_root: Node3D
@@ -169,6 +173,7 @@ var action_hold := 0.0
 var ledge_vault_requested := false
 var previous_ground_speed := 0.0
 var idle_time := 0.0
+var suit_tint = SuitTintScript.new()
 
 func initialize() -> bool:
 	var character_scene := ResourceLoader.load(CHARACTER_SCENE_PATH) as PackedScene
@@ -225,7 +230,7 @@ func initialize() -> bool:
 # gives it a flat material that uses those colours.
 func _apply_suit() -> void:
 	var suit_material := StandardMaterial3D.new()
-	suit_material.resource_name = "Suit_Red_Blue"
+	suit_material.resource_name = "Hero_Outfit"
 	suit_material.vertex_color_use_as_albedo = true
 	suit_material.albedo_color = Color.WHITE
 	suit_material.roughness = 0.55
@@ -248,9 +253,13 @@ func _apply_suit() -> void:
 				var vertex: Vector3 = vertices[i]
 				var body_height: float = (vertex.y - bounds.position.y) / height
 				var reach: float = absf(vertex.x - center_x) / half_span
-				var color: Color = SUIT_RED
-				if body_height < SUIT_WAIST_HEIGHT or reach > SUIT_GLOVE_REACH:
-					color = SUIT_BLUE
+				var color: Color = SUIT_BODY
+				if reach > SUIT_GLOVE_REACH:
+					color = SUIT_ACCENT
+				elif body_height < SUIT_BOOT_HEIGHT:
+					color = SUIT_TRIM
+				elif absf(body_height - SUIT_WAIST_HEIGHT) < SUIT_BELT_HALF_BAND:
+					color = SUIT_ACCENT
 				colors[i] = color.srgb_to_linear()
 			arrays[Mesh.ARRAY_COLOR] = colors
 			var flags: int = 0
@@ -430,6 +439,10 @@ func set_comic_visual_mode(
 ) -> void:
 	if character_root == null:
 		return
+	# Put the hero back to its Flow colours before the materials are swapped
+	# (toon materials copy their colour from the source), then tint again below.
+	var kept_tint: float = suit_tint.amount
+	suit_tint.apply(0.0)
 	if enabled and comic_outline_material == null:
 		comic_outline_material = tuning.create_outline_material(
 			tuning.character_outline_width_px,
@@ -465,6 +478,20 @@ func set_comic_visual_mode(
 	for outline_instance in comic_outline_instances:
 		if is_instance_valid(outline_instance):
 			outline_instance.visible = enabled
+	suit_tint.register_tree(character_root)
+	suit_tint.apply(kept_tint)
+
+# Surge form tint: the hero's materials tween to electric gold and back to the teal Flow look.
+# Works with comic mode on or off and does nothing when the model is missing.
+func set_suit_surge(surge: bool, tween_seconds: float = 0.15, immediate: bool = false) -> void:
+	if character_root == null:
+		return
+	suit_tint.register_tree(character_root)
+	suit_tint.set_target(surge, tween_seconds, immediate)
+
+func _process(delta: float) -> void:
+	if character_root != null:
+		suit_tint.step(delta)
 
 func _store_original_materials(mesh_instance: MeshInstance3D) -> void:
 	var mesh_id: int = mesh_instance.get_instance_id()
@@ -511,6 +538,8 @@ func _ensure_outline_instance(source_mesh: MeshInstance3D) -> void:
 # startup. The finished library is cached in user:// and reused while the
 # presentation script, the engine version and every source clip are unchanged.
 const ANIMATION_CACHE_PATH := "user://anim_cache/hero_animations.res"
+# Bump to invalidate every cached library on disk (v2: clips renamed hero_*).
+const ANIMATION_CACHE_VERSION := 2
 const FLIP_CACHE_FIELDS := [
 	"flip_animation_available", "flip_source_animation_name", "flip_source_animation_length",
 	"flip_source_loop_mode", "flip_source_skeleton_bone_count",
@@ -521,7 +550,7 @@ var use_animation_cache := true
 var animation_cache_hit := false
 
 func _animation_cache_key() -> String:
-	var parts: PackedStringArray = [Engine.get_version_info()["string"], CHARACTER_SCENE_PATH]
+	var parts: PackedStringArray = [Engine.get_version_info()["string"], CHARACTER_SCENE_PATH, "v%d" % ANIMATION_CACHE_VERSION]
 	var script_path: String = get_script().resource_path
 	parts.append(FileAccess.get_file_as_string(script_path).md5_text())
 	var sources: PackedStringArray = [DOUBLE_JUMP_FLIP_ANIMATION_PATH]
@@ -1092,7 +1121,7 @@ func _create_animation_tree() -> void:
 	)
 	var crawl_base: AnimationRootNode = wall_crawl
 	if superhero_clips.has("sh_low_crawl"):
-		# Low Crawl, played at the speed Spidey actually crawls.
+		# Low Crawl, played at the speed the hero actually crawls.
 		crawl_base = _scaled_animation_node("mixamo/sh_low_crawl")
 	# Straight into the crawl on contact, no hurdle/entry clip.
 	state_machine.add_node("wall_crawl", crawl_base, Vector2(0.0, 1.0))
@@ -1389,7 +1418,7 @@ func update_presentation(
 	previous_web_attached = web_attached
 	previous_wall_active = wall_traversal_active
 
-# Called by the world when Spidey crests the top of a wall.
+# Called by the world when the hero crests the top of a wall.
 func trigger_ledge_vault() -> void:
 	ledge_vault_requested = true
 

@@ -24,7 +24,7 @@ func _has_axis(action: String, axis: int, sign_value: float) -> bool:
 	return false
 
 func _run_tests() -> void:
-	# PS2 Ultimate Spider-Man layout.
+	# PS2-style controller layout.
 	var buttons := {
 		"jump": JOY_BUTTON_A,              # Cross
 		"wall_traverse": JOY_BUTTON_B,     # Circle: wall crawl, or web shot in a fight
@@ -37,6 +37,7 @@ func _run_tests() -> void:
 		"move_forward": JOY_BUTTON_DPAD_UP, # D-pad moves too
 		"move_left": JOY_BUTTON_DPAD_LEFT,
 		"combat_dodge": JOY_BUTTON_LEFT_SHOULDER,  # L1: dodge
+		"suit_switch": JOY_BUTTON_LEFT_STICK,      # L3: Flow / Surge form
 	}
 	for action in buttons:
 		if not _has_button(action, buttons[action]):
@@ -60,8 +61,14 @@ func _run_tests() -> void:
 	if not _has_key("combat_grab", KEY_G) or not _has_key("combat_dodge", KEY_SHIFT):
 		_fail("Keyboard keeps G for grab and Shift for dodge")
 		return
+	if not _has_key("suit_switch", KEY_TAB):
+		_fail("Keyboard switches suit with Tab")
+		return
+	if _has_button("suit_switch", JOY_BUTTON_RIGHT_STICK) or _has_button("camera_reset", JOY_BUTTON_LEFT_STICK):
+		_fail("L3 is the suit switch and R3 stays the camera reset")
+		return
 	if _has_button("reset_player", JOY_BUTTON_BACK):
-		_fail("Select is the city map in USM, not reset")
+		_fail("Select is the city map, not reset")
 		return
 	if not _has_axis("web_swing", JOY_AXIS_TRIGGER_RIGHT, 1.0):
 		_fail("R2 swings")
@@ -87,7 +94,7 @@ func _run_tests() -> void:
 	# Web zip with nothing in reach is a forward burst (chainable in the air).
 	world.player.global_position = Vector3(0.0, 400.0, 0.0)
 	world.player.velocity = Vector3.ZERO
-	world.usm_web_zip(aim)
+	world.auto_web_zip(aim)
 	if world.web_active:
 		_fail("Web zip in empty sky should not attach a web")
 		return
@@ -95,7 +102,7 @@ func _run_tests() -> void:
 		_fail("Web zip in empty sky bursts forward")
 		return
 	var speed_after_first: float = world.player.velocity.length()
-	world.usm_web_zip(aim)
+	world.auto_web_zip(aim)
 	if world.player.velocity.length() > speed_after_first + 0.01:
 		_fail("Web zip has a short cooldown")
 		return

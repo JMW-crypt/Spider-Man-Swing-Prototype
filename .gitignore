@@ -10,9 +10,12 @@ EVOLVE/
 .godot/
 
 # Animation pipeline binaries (sources and outputs stay local, like local_reference/)
-WebSwingAuto/assets/animations/spiderman/**/*.fbx
-WebSwingAuto/assets/animations/spiderman/**/*.glb
-WebSwingAuto/assets/animations/spiderman/**/*.glb.import
-WebSwingAuto/assets/animations/spiderman/**/*.casc
-WebSwingAuto/assets/animations/spiderman/godot_ready/*.png
-WebSwingAuto/assets/animations/spiderman/godot_ready/*.png.import
+WebSwingAuto/assets/animations/hero/**/*.fbx
+WebSwingAuto/assets/animations/hero/**/*.glb
+WebSwingAuto/assets/animations/hero/**/*.glb.import
+WebSwingAuto/assets/animations/hero/**/*.casc
+WebSwingAuto/assets/animations/hero/godot_ready/*.png
+WebSwingAuto/assets/animations/hero/godot_ready/*.png.import
+
+# Reference clips (kept local)
+benchmarks/usm_reference/

@@ -38,7 +38,7 @@ func _run_tests() -> void:
 	thug._set_state(ThugScript.State.KNOCKDOWN)
 	thug.add_web(0.1)
 	if not thug.is_defeated():
-		_fail("Webbing a downed thug keeps him down (USM rule)")
+		_fail("Binding a downed thug keeps him down")
 		return
 
 	# Three web shots immobilise a standing thug.

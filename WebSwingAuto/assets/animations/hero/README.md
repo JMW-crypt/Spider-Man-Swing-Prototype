@@ -1,18 +1,18 @@
-# Spider-Man animation pipeline
+# Hero animation pipeline
 
 Mixamo locomotion + Cascadeur signature moves → clean, humanoid-named GLBs for Godot 4.
 This pipeline only produces assets. It does not change any player controller,
 input mapping, keybinding or scene.
 
 ```
-assets/animations/spiderman/
+assets/animations/hero/
 ├── raw_mixamo/        Mixamo downloads (FBX)          .gdignore: Godot skips it
 ├── cascadeur_work/    .casc scenes, checklist, guide   .gdignore: Godot skips it
 ├── custom_fbx/        Cascadeur exports (FBX)          .gdignore: Godot skips it
 └── godot_ready/       Converted GLBs + manifest.json   imported by Godot
 tools/animation_pipeline/
 ├── convert_animations.bat           one-click conversion
-└── convert_spiderman_animations.gd  the converter (headless Godot, no Blender needed)
+└── convert_hero_animations.gd  the converter (headless Godot, no Blender needed)
 ```
 
 Binary assets (`*.fbx`, `*.glb`, `*.casc`) are git-ignored, like `local_reference/`.
@@ -20,18 +20,18 @@ Docs, the converter and `manifest.json` are tracked.
 
 ## 1. Mixamo downloads → `raw_mixamo/`
 
-Sign in at https://www.mixamo.com. If you've uploaded the Spider-Man rig there, select
-it first, since "Without Skin" clips still use the selected character's proportions.
-Otherwise the default Y Bot works: bone names are identical.
+Sign in at https://www.mixamo.com. Select the stock character the game uses
+(`local_reference/Character/Ch44_nonPBR.fbx`, uploaded to Mixamo) first, since "Without Skin"
+clips still use the selected character's proportions. Otherwise the default Y Bot works:
+bone names are identical.
 
 | Save as | Search Mixamo for | In Place | Skin | Loop |
 |---|---|---|---|---|
-| `spiderman_ninja_run.fbx` | "Ninja Run" (or "Fast Run" / "Running" low stance) | **on** | Without Skin | yes |
-| `spiderman_jog.fbx` | "Jogging" / "Jog Forward" | **on** | Without Skin | yes |
-| `spiderman_crouched_idle.fbx` | "Crouch Idle" / "Crouching Idle" | n/a | Without Skin | yes |
-| `spiderman_ninja_idle.fbx` | "Ninja Idle" | n/a | Without Skin | yes |
-| `spiderman_skid_stop.fbx` | "Run To Stop" / "Stop Running" | **on** | Without Skin | no |
-| `spiderman_base_rig.fbx` | already in place: copied from `local_reference/Character/mixamo/spiderman_for_mixamo.fbx` (your Mixamo-rigged model, T-pose, with skin) | n/a | With Skin | no |
+| `hero_ninja_run.fbx` | "Ninja Run" (or "Fast Run" / "Running" low stance) | **on** | Without Skin | yes |
+| `hero_jog.fbx` | "Jogging" / "Jog Forward" | **on** | Without Skin | yes |
+| `hero_crouched_idle.fbx` | "Crouch Idle" / "Crouching Idle" | n/a | Without Skin | yes |
+| `hero_ninja_idle.fbx` | "Ninja Idle" | n/a | Without Skin | yes |
+| `hero_skid_stop.fbx` | "Run To Stop" / "Stop Running" | **on** | Without Skin | no |
 
 Download dialog for every clip: **Format: FBX Binary (.fbx)**, **Frames per second: 60**
 (30 is fine), **Keyframe reduction: none**. Rename the downloaded file to the "Save as"
@@ -39,9 +39,9 @@ name and drop it in `raw_mixamo/`.
 
 ## 2. Cascadeur moves → `custom_fbx/`
 
-See `cascadeur_work/README.md`: rig setup, Bagley style rules, key-pose tables and an
+See `cascadeur_work/README.md`: rig setup, style rules, key-pose tables and an
 export checklist for:
-`spiderman_bagley_frontflip`, `spiderman_air_dive`, `spiderman_3point_landing`, `spiderman_wall_cling`.
+`hero_signature_frontflip`, `hero_air_dive`, `hero_3point_landing`, `hero_wall_cling`.
 
 ## 3. Convert → `godot_ready/`
 
@@ -53,7 +53,7 @@ tools\animation_pipeline\convert_animations.bat --only=jog    (one clip)
 For each FBX the converter:
 - renames Mixamo bones (`mixamorig:LeftArm`) to Godot's **SkeletonProfileHumanoid**
   names (`LeftUpperArm`) and rewrites every animation track to match;
-- names the animation `spiderman_<clip>`, with a `_loop` suffix on loops
+- names the animation `hero_<clip>`, with a `_loop` suffix on loops
   (Godot's importer turns `*_loop` into Loop Mode = Linear automatically) and also sets
   the loop mode on the Animation resource;
 - adds a hidden 1 mm `SkeletonAnchor` mesh to skin-less clips so the GLB keeps a real
@@ -63,7 +63,7 @@ For each FBX the converter:
 - writes `godot_ready/manifest.json`.
 
 Loop rules: `ninja_run`, `jog`, `crouched_idle`, `ninja_idle`, `air_dive`, `wall_cling`
-loop. `bagley_frontflip`, `3point_landing`, `skid_stop` are one-shots. New clips are
+loop. `signature_frontflip`, `3point_landing`, `skid_stop` are one-shots. New clips are
 classified by name (stop/land/flip/kick/... = one-shot; idle/run/jog/walk/... = loop).
 Edit `CLIP_LOOPS` in the converter to override.
 
@@ -84,13 +84,12 @@ conversion). Current status:
 
 | Clip | Mixamo clip / source | Loop | Length | Hips travel* | Status |
 |---|---|---|---|---|---|
-| base_rig | your Mixamo-rigged Spider-Man (local_reference) | no | T-pose | 0 | converted, 52/56 humanoid bones |
 | ninja_run | "Run" (Female Ninja Run), In Place | yes | 0.63 s | 0.08 | converted |
 | jog | "Jogging", In Place | yes | 2.55 s | 0.08 | converted |
 | crouched_idle | "Crouching Idle" (Low Crouching Idle) | yes | 2.50 s | 0.01 | converted |
 | ninja_idle | "Ninja Idle" (Female Ninja Idle) | yes | 3.33 s | 0.03 | converted |
 | skid_stop | "Run To Stop" (Fast Stop From Full Run) | no | 0.90 s | 0.93 | converted; Mixamo has no In Place option for this clip, so it keeps ~1 m of forward slide (strip root motion in the AnimationTree or treat it as root motion) |
-| bagley_frontflip | Cascadeur | no | | | to author |
+| signature_frontflip | Cascadeur | no | | | to author |
 | air_dive | Cascadeur | yes | | | to author |
 | 3point_landing | Cascadeur | no | | | to author |
 | wall_cling | Cascadeur | yes | | | to author |
@@ -98,5 +97,5 @@ conversion). Current status:
 \* Maximum horizontal hips movement, in hip heights (about 1 hip height ≈ 1 m). Loops near 0 are
 in place; the small values are body sway.
 
-All Mixamo clips were exported for the uploaded `spiderman_for_mixamo` character (Mixamo's
+All Mixamo clips were exported for the stock `Ch44_nonPBR` character (Mixamo's
 active character), FBX Binary, Without Skin, 60 fps, no keyframe reduction.

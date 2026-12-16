@@ -1,6 +1,6 @@
 extends SceneTree
 
-# Web targeting favours anchors within 45 degrees of where Spider-Man is
+# Web targeting favours anchors within 45 degrees of where the hero is
 # heading and never picks one behind him.
 
 const WorldScript = preload("res://scripts/world.gd")

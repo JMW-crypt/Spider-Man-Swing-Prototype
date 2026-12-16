@@ -3,6 +3,7 @@ extends RefCounted
 
 const WallCrawlMathScript = preload("res://scripts/traversal/wall_crawl_math.gd")
 const WallCrawlTuningScript = preload("res://scripts/traversal/wall_crawl_tuning.gd")
+const WallSprintMathScript = preload("res://scripts/traversal/wall_sprint_math.gd")
 
 enum Mode { NONE, WALL_RUN, WALL_CRAWL }
 
@@ -29,6 +30,10 @@ var last_wall_jump_velocity: Vector3 = Vector3.ZERO
 var last_detach_reason: String = "none"
 var reacquisition_cooldown: float = 0.0
 var blocked_wall_collider_id: int = 0
+# Wall sprint: true while the sprint is driving the motion. `exit_was_sprint`
+# remembers it for the tick after leaving the wall (the vault reads it).
+var sprinting: bool = false
+var exit_was_sprint: bool = false
 
 func advance_cooldown(delta: float) -> void:
 	reacquisition_cooldown = maxf(0.0, reacquisition_cooldown - delta)
@@ -96,6 +101,8 @@ func enter(
 	wall_lost_elapsed = 0.0
 	last_wall_jump_velocity = Vector3.ZERO
 	last_detach_reason = "none"
+	sprinting = false
+	exit_was_sprint = false
 	return true
 
 func update_motion(
@@ -104,7 +111,8 @@ func update_motion(
 	input: Vector2,
 	wall_input_held: bool,
 	delta: float,
-	tuning: WallCrawlTuningScript
+	tuning: WallCrawlTuningScript,
+	sprint_held: bool = false
 ) -> bool:
 	if not active or candidate.is_empty():
 		return false
@@ -128,8 +136,12 @@ func update_motion(
 	wall_lost_elapsed = 0.0
 	var normalized_input: Vector2 = WallCrawlMathScript.normalize_wall_input(input)
 	if mode == Mode.WALL_RUN:
+		sprinting = false
 		_update_wall_run(player, normalized_input, wall_input_held, delta, tuning)
 	else:
+		sprinting = sprint_held and WallSprintMathScript.is_sprinting(
+			true, normalized_input, tuning.wall_sprint_min_input
+		)
 		_update_wall_crawl(player, normalized_input, delta, tuning)
 	_apply_contact_correction(player, normalized_input, delta, tuning)
 	return true
@@ -145,6 +157,13 @@ func _update_wall_crawl(
 		tangent_basis["right"] * normalized_input.x * tuning.maximum_lateral_crawl_speed
 		+ tangent_basis["up"] * normalized_input.y * tuning.maximum_vertical_crawl_speed
 	)
+	if sprinting:
+		desired_velocity = WallSprintMathScript.target_velocity(
+			tangent_basis["right"],
+			tangent_basis["up"],
+			normalized_input,
+			tuning.wall_sprint_speed
+		)
 	var current_tangent_velocity: Vector3 = WallCrawlMathScript.project_input_onto_wall_plane(
 		player.velocity,
 		wall_normal
@@ -154,6 +173,8 @@ func _update_wall_crawl(
 		if normalized_input.length_squared() > 0.0001
 		else tuning.crawl_deceleration
 	)
+	if sprinting:
+		acceleration = tuning.wall_sprint_acceleration
 	tangent_velocity = current_tangent_velocity.move_toward(
 		desired_velocity,
 		acceleration * delta
@@ -300,6 +321,8 @@ func exit(
 	if not active:
 		return
 	last_detach_reason = reason
+	exit_was_sprint = sprinting
+	sprinting = false
 	blocked_wall_collider_id = wall_collider_id
 	var retained_tangent: Vector3 = WallCrawlMathScript.project_input_onto_wall_plane(
 		player.velocity,
@@ -311,7 +334,11 @@ func exit(
 			wall_normal,
 			tuning.wall_jump_outward_speed,
 			tuning.wall_jump_upward_speed,
-			tuning.wall_jump_tangential_momentum_retention
+			(
+				tuning.wall_sprint_jump_tangent_retention
+				if exit_was_sprint
+				else tuning.wall_jump_tangential_momentum_retention
+			)
 		)
 		player.velocity = last_wall_jump_velocity
 	else:
@@ -347,5 +374,7 @@ func reset() -> void:
 	wall_lost_elapsed = 0.0
 	last_wall_jump_velocity = Vector3.ZERO
 	last_detach_reason = "reset"
+	sprinting = false
+	exit_was_sprint = false
 	reacquisition_cooldown = 0.0
 	blocked_wall_collider_id = 0

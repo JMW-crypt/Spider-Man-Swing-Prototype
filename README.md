@@ -1,6 +1,6 @@
-# Spider-Man Swing Prototype
+# Tether: Swing Prototype
 
-A Godot-based web swinging prototype inspired by Spider-Man 2.
+A Godot-based rope-swinging prototype. You play **Tether**, a rooftop courier with wrist-mounted cable launchers, swinging on a **line** between real city buildings. See `COMBAT_TRAVERSAL_PLAN.md` for the roadmap.
 
 ## Features
 - Physics-based swinging
@@ -11,37 +11,42 @@ A Godot-based web swinging prototype inspired by Spider-Man 2.
 ## Controls
 Press **H** in game to show this list.
 
-**PlayStation controller (Ultimate Spider-Man PS2 layout)**
-- **Left stick:** move, relative to the camera (up = away, down = toward the camera, sideways = run across the screen). Spidey turns to face where he runs.
+**PlayStation controller (PS2-style layout)**
+- **Left stick:** move, relative to the camera (up = away, down = toward the camera, sideways = run across the screen). Tether turns to face where they run.
 - **Right stick:** camera (**R3** recentres). On foot the camera only turns when you move the right stick; while swinging it follows the swing.
 - **✕:** jump / double jump (hold for higher). While swinging: let go with a hop.
-- **R2 (hold):** web swing; keep holding to grab the next anchor. Webs favour buildings within about 45 degrees of where you're heading and never grab one behind you. **L2+R2:** web zip, a forward burst.
-- **□:** punch combo / speed boost while swinging. **△:** kick (launcher on the ground, dive kick in the air) / climb web while swinging.
-- **○:** wall crawl. In a fight (thugs nearby, not on a wall): web shot, same as tapping L2.
-- **L2:** web shot. **L2+□:** yank & bash. **L2+△:** yank & kick. **L2+○:** web dive. **L2 + back on the stick:** yank & toss.
+- **R2 (hold):** line swing; keep holding to grab the next anchor. The line favours buildings within about 45 degrees of where you're heading and never grabs one behind you. **L2+R2:** line zip, a forward burst.
+- **□:** punch combo. While swinging: speed boost, or **swing kick** if an enemy is ahead in range (releases the line and starts a Line Strike that keeps your swing speed). **△:** kick (launcher on the ground, dive kick in the air) / climb line while swinging.
+- **○:** wall crawl. In a fight (thugs nearby, not on a wall): line shot, same as tapping L2.
+- **L2:** line shot (tap). **Hold L2:** hard lock-on (reticle on the target; flick the right stick to switch target, the camera swings toward it). **L2+□:** yank & bash. **L2+△:** yank & kick. **L2 + back on the stick:** yank & toss.
+- **L2+○:** Line Strike: zip to the locked enemy. Press **✕** just before contact to bounce off and chain to the next enemy (each bounce adds damage; "STRIKE xN" shows the chain). Bruisers guard an un-bounced strike. Works from the ground, the air, a swing and a wall.
+- **L3 (click the left stick):** switch form, **Flow** or **Surge**. Flow: fast and precise, binds downed thugs with cable, passive regeneration. Surge: slow wide cable-whip attacks, 1.3x damage, armor against light hits, no passive regeneration, **L2** is a whip lash (no cable wrap), hold **✕** on the ground to charge a leap (release to launch), **△** in the air is a ground pound, **R1** on a downed, bound or held thug siphons him (defeats him and heals you).
 - **R1:** grab the nearest thug; **R1** again (or any attack button) throws him toward the left stick, or straight ahead if the stick is centred. Thrown thugs bowl over their friends.
-- **L1:** dodge. Dodge on the spider-sense warning for slow-mo and bonus counter damage.
+- **L1:** dodge. Dodge on the reflex warning for slow-mo and bonus counter damage. **On a wall, hold L1 with the left stick:** wall sprint (faster than a crawl; running off the top keeps your upward speed, and a wall jump out of a sprint keeps your sideways speed). Dodge does not fire on a wall.
+- **Timed release:** let go of the line (R2 up, or ✕ hop) while past the bottom of the arc and still rising (roughly 20 to 60 degrees above level) for an extra burst of speed and a slightly longer float. Any other release keeps the small flat boost.
 - **Start:** pause and controls. **D-pad down:** show/hide the controller input display (D-pad up/left/right still move).
 
 **Keyboard and mouse**
 
 **Movement**
 - **WASD:** Move, steer swings, crawl on walls.
-- **Space:** Jump (hold for a higher jump), double jump, climb your web while swinging, wall jump.
-- **Walls:** Grab automatically when you move into one. **F** detaches; while swinging, **F** webs you to a nearby wall.
+- **Space:** Jump (hold for a higher jump), double jump, climb your line while swinging, wall jump.
+- **Walls:** Grab automatically when you move into one. **F** detaches; while swinging, **F** lines you to a nearby wall.
 
-**Web**
-- **Hold / release left mouse:** Swing / let go (the web lingers and droops after release).
-- **Double-click:** Web zip. **Q + click:** Web a building behind you. **Right mouse:** Emergency release.
-- **E while swinging:** Speed boost (Ultimate Spider-Man style).
+**Line**
+- **Hold / release left mouse:** Swing / let go (the line lingers and droops after release).
+- **Double-click:** Line zip. **Q + click:** Line a building behind you. **Right mouse:** Emergency release.
+- **E while swinging:** Speed boost, or swing kick if an enemy is ahead in range. Let go of the line while rising for a timed boost.
 
 **Combat** (street crime appears around the city, marked by a red **!**)
 - **E:** Punch combo (4 hits; the last knocks down). In the air near a thug: air juggle combo.
 - **C:** Launcher kick (press **Space** right after to leap up and juggle). In the air: dive kick.
-- **V** (or **F** when thugs are nearby): Web shot. Three shots web a thug up; web a *downed* thug and he stays down.
-- **V+E:** Web yank & bash. **V+C:** Web yank & kick. **V+F:** Web dive. **V+S:** Web yank & toss.
+- **V** (or **F** when thugs are nearby): Line shot. Three shots bind a thug in cable; bind a *downed* thug and he stays down.
+- **Hold V:** hard lock-on (mouse wheel switches target while held). **V+E:** Line yank & bash. **V+C:** Line yank & kick. **V+S:** Line yank & toss.
+- **V+F:** Line Strike (zip to the locked enemy; press **Space** just before contact to bounce and chain; also from a swing or a wall).
+- **Tab:** switch form (Flow / Surge). Surge: slow wide cable-whip attacks, armor, **V** is a whip lash, hold **Space** on the ground = charged leap, **C** in the air = ground pound, **G** on a downed, bound or held thug = siphon (defeats him, heals you).
 - **G:** Grab a thug; **G** again (or any attack key) throws him the way you're steering. Thrown thugs bowl over their friends.
-- **Left Shift:** Dodge. Dodge on the spider-sense warning for slow-mo and bonus counter damage.
+- **Left Shift:** Dodge. Dodge on the reflex warning for slow-mo and bonus counter damage. On a wall, hold **Shift** while moving to wall sprint (no dodge on a wall).
 
 **Other**
 - **Mouse wheel:** Orbit camera. **R:** Reset. **F3:** Telemetry. **F4:** Comic / plain visuals. **F7:** Controller input display (for recordings).
@@ -53,7 +58,7 @@ Press **H** in game to show this list.
 - **F5:** Pendulum / legacy swing physics. **F6:** Sun shadows (off by default for integrated GPUs).
 
 ## Roadmap
-- Better web physics
+- Better line physics
 - Momentum system
 - Building collision improvements
 - Larger city

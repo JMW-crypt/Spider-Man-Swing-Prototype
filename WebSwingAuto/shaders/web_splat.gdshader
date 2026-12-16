@@ -1,8 +1,8 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled;
 
-// Flat web splat on the ground under webbed thugs (as in Ultimate Spider-Man).
-uniform vec4 web_color : source_color = vec4(0.97, 0.98, 1.0, 0.9);
+// Flat cable-wrap splat on the ground under bound thugs (amber).
+uniform vec4 web_color : source_color = vec4(1.0, 0.70, 0.18, 0.9);
 uniform float spokes = 9.0;
 uniform float rings = 4.0;
 

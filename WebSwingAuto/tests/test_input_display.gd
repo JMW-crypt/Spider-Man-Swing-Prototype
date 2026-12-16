@@ -39,17 +39,18 @@ func _run_tests() -> void:
 		_fail("D-pad down shows the input display again")
 		return
 
-	# USM meanings shown in the press log.
+	# In-game meanings shown in the press log.
 	var expected := {
 		"jump": [display.describe_button(JOY_BUTTON_A, false), "X  JUMP"],
 		"punch": [display.describe_button(JOY_BUTTON_X, false), "SQUARE  PUNCH / BOOST"],
 		"yank bash": [display.describe_button(JOY_BUTTON_X, true), "L2+SQUARE  YANK & BASH"],
-		"web dive": [display.describe_button(JOY_BUTTON_B, true), "L2+O  WEB DIVE"],
+		"line strike": [display.describe_button(JOY_BUTTON_B, true), "L2+O  LINE STRIKE"],
+		"form switch": [display.describe_button(JOY_BUTTON_LEFT_STICK, false), "L3  FORM SWITCH"],
 		"grab": [display.describe_button(JOY_BUTTON_RIGHT_SHOULDER, false), "R1  GRAB / THROW"],
 		"dodge": [display.describe_button(JOY_BUTTON_LEFT_SHOULDER, false), "L1  DODGE"],
-		"circle": [display.describe_button(JOY_BUTTON_B, false), "O  WALL / WEB SHOT"],
+		"circle": [display.describe_button(JOY_BUTTON_B, false), "O  WALL / LINE SHOT"],
 		"swing": [display.describe_r2_press(false), "R2  SWING"],
-		"zip": [display.describe_r2_press(true), "L2+R2  WEB ZIP"],
+		"zip": [display.describe_r2_press(true), "L2+R2  LINE ZIP"],
 	}
 	for key in expected:
 		if expected[key][0] != expected[key][1]:

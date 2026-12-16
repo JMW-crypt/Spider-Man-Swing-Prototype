@@ -74,9 +74,9 @@ slack and then snap taut again.
 
 ---
 
-# Pass 2: USM feature pass (2026-11-09)
+# Pass 2: feature pass (2026-11-09)
 
-Researched Ultimate Spider-Man (2005) mechanics from guides and reviews, then built:
+Built the following traversal, combat and look features:
 
 **Performance (Iris Plus)**
 - Compatibility renderer, 1280x720 window, sun shadows off by default (F6 toggles them).
@@ -100,7 +100,7 @@ Researched Ultimate Spider-Man (2005) mechanics from guides and reviews, then bu
 - `comic_building.gdshader`: toon bands, halftone dots in shadow, inked floor lines,
   procedural lit/dark windows, roofs. The toon shader for characters gets halftone too.
 - Comic blue sky, depth haze, thicker building outlines, onomatopoeia pop-ups, hit flashes,
-  speed lines at high speed, spider-sense indicator.
+  speed lines at high speed, reflex indicator.
 - Skyline variety: districts, setback towers, supertalls with antennas, water towers,
   AC units and ledge caps.
 
@@ -110,11 +110,11 @@ Researched Ultimate Spider-Man (2005) mechanics from guides and reviews, then bu
   has a pose. The fallback procedural hero gets simple combat poses too.
 
 **Combat** (`scripts/combat/`)
-- USM-style punch strings, launcher, air juggles and spike, dive kick, web shot / yank-bash /
+- Punch strings, launcher, air juggles and spike, dive kick, web shot / yank-bash /
   web-dive / yank-toss, grab and throw with collateral, and dodge with a perfect-dodge
   slow-mo counter. Hitstop, combo counter, health bar with regen.
 - Thugs (brawler, gunman, bruiser) telegraph attacks. At most 2 attack at once. They get
-  knocked down and stand back up unless webbed while down, the core USM rule.
+  knocked down and stand back up unless bound with cable while down.
 - `CrimeSpawner`: groups appear at intersections 60-150 m away, marked with a red "!".
 
 **Tests added:** `test_city_layout.gd`, `test_combat.gd`. `test_comic_visual_mode.gd` was
