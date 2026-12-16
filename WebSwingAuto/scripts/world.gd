@@ -1106,6 +1106,7 @@ func attach_web_target(result: Dictionary, rear_shot: bool):
 	web_rear_shot_active = rear_shot
 	rope_length = maxf(get_rope_physics_origin().distance_to(web_anchor), swing_tuning.min_rope_length)
 	web_active = true
+	swing_solver.reset_swing()
 	var direction_to_anchor: Vector3 = (
 		web_anchor - get_rope_physics_origin()
 	).normalized()
@@ -1122,7 +1123,9 @@ func attach_web_target(result: Dictionary, rear_shot: bool):
 	)
 
 func find_web_target(screen_position: Vector2, rear_shot: bool = false) -> Dictionary:
-	var origin := get_web_origin()
+	# Measured from the fixed body point, not the animated hand: otherwise the
+	# current pose (and so the frame rate) decides which anchor is in the cone.
+	var origin := get_rope_physics_origin()
 	if rear_shot:
 		return find_rear_web_target(origin)
 	web_candidates.clear()
@@ -1180,12 +1183,14 @@ func find_web_target(screen_position: Vector2, rear_shot: bool = false) -> Dicti
 
 	var best_candidate: Dictionary = {}
 	var best_assisted_score := -INF
+	var best_assisted_in_cone := false
 	var best_direct_score := -INF
 	var best_direct_candidate: Dictionary = {}
 	for candidate in web_candidates:
 		var anchor: Vector3 = candidate["position"]
 		var body: StaticBody3D = candidate["body"]
-		var facing_bonus: float = web_facing_bonus(web_facing_angle(anchor, origin, facing))
+		var facing_angle: float = web_facing_angle(anchor, origin, facing)
+		var facing_bonus: float = web_facing_bonus(facing_angle)
 		if facing_bonus == -INF:
 			continue  # behind him
 		if not is_web_anchor_visible(origin, anchor, body):
@@ -1197,9 +1202,17 @@ func find_web_target(screen_position: Vector2, rear_shot: bool = false) -> Dicti
 			if score > best_direct_score:
 				best_direct_score = score
 				best_direct_candidate = candidate
-		elif score > best_assisted_score:
-			best_assisted_score = score
-			best_candidate = candidate
+		else:
+			# An anchor outside the cone is only a fallback for when the cone is
+			# empty. Aiming straight at one still works (the direct branch above).
+			var in_cone: bool = facing_angle <= swing_tuning.web_facing_cone_degrees
+			if (
+				(in_cone and not best_assisted_in_cone)
+				or (in_cone == best_assisted_in_cone and score > best_assisted_score)
+			):
+				best_assisted_in_cone = in_cone
+				best_assisted_score = score
+				best_candidate = candidate
 
 	if not best_direct_candidate.is_empty() and (
 		best_assisted_score == -INF
@@ -1610,6 +1623,8 @@ func release_web(update_traversal_state: bool = true):
 	web_active = false
 	web_zip_active = false
 	web_rear_shot_active = false
+	if swing_solver != null:
+		swing_solver.reset_swing()
 	if update_traversal_state and traversal_state == TraversalState.WEB_ATTACHED:
 		set_traversal_state(TraversalState.AIRBORNE, "web_released")
 	if web_mesh != null:
@@ -1647,7 +1662,8 @@ func apply_web_physics(delta: float):
 		)
 		telemetry_tick_web_zip_delta = player.velocity - velocity_before_web_zip
 	else:
-		apply_rope_ground_clearance(delta)
+		if not swing_solver.is_paying_out():
+			apply_rope_ground_clearance(delta)
 		var anchor_to_player: Vector3 = get_rope_physics_origin() - web_anchor
 		var spring_delta := swing_solver.calculate_spring_velocity_delta(
 			player.velocity,
@@ -1782,6 +1798,7 @@ func enforce_rope_constraint():
 		rope_length,
 		swing_tuning
 	)
+	rope_length = swing_solver.resolve_rope_length(rope_length)
 	telemetry_tick_correction_velocity_delta += player.velocity - velocity_before
 	telemetry_tick_correction_position_delta += player.global_position - position_before
 

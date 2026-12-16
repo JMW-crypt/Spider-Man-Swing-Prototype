@@ -62,7 +62,9 @@ func _run_tests():
 		_fail("Pendulum rope stretched")
 		return
 
-	# Body integration: corrected onto the rope, speed preserved.
+	# Body integration: corrected onto the rope, speed preserved. The snap
+	# retention applies after the move as well as before it, so ask for all of it.
+	tuning.pendulum_snap_tangent_retention = 1.0
 	var player := CharacterBody3D.new()
 	root.add_child(player)
 	player.position = Vector3(12.0, 0.0, 0.0)
@@ -75,6 +77,18 @@ func _run_tests():
 		return
 	if not player.velocity.is_equal_approx(Vector3(0.0, 0.0, 5.0)):
 		_fail("Pendulum should rotate velocity onto the tangent and keep speed")
+		return
+
+	# With the default 0.8, the same catch keeps 80% of what it redirects.
+	tuning.pendulum_snap_tangent_retention = 0.8
+	player.position = Vector3(12.0, 0.0, 0.0)
+	player.velocity = Vector3(3.0, 0.0, 4.0)
+	solver.reset_swing()
+	solver.apply_post_move_constraint(
+		player, Vector3.ZERO, player.global_position, 10.0, tuning
+	)
+	if not player.velocity.is_equal_approx(Vector3(0.0, 0.0, 4.8)):
+		_fail("Snap retention also applies after the move (got %s)" % player.velocity)
 		return
 
 	print("Pendulum rope solver tests passed.")
